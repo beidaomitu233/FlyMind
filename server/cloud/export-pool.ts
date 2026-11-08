@@ -28,24 +28,53 @@ export class CloudExportPool {
  private closing:Promise<void>|undefined
  private cleanupError:CloudAccessError|undefined
  private readonly recovery:CloudRecoveryOptions|undefined
- constructor(private readonly renderer:NativeExportRenderer,private readonly maxTeams=32,recovery?:CloudRecoveryOptions){
+ private renderer:NativeExportRenderer
+ private readonly rendererFactory:(()=>NativeExportRenderer)|undefined
+ private recovering:Promise<void>|undefined
+ constructor(renderer:NativeExportRenderer|(()=>NativeExportRenderer),private readonly maxTeams=32,recovery?:CloudRecoveryOptions){
+  if(typeof renderer==='function'){this.rendererFactory=renderer;this.renderer=renderer()}else this.renderer=renderer
   if(!Number.isSafeInteger(maxTeams)||maxTeams<1||maxTeams>256)throw Error('Invalid cloud export queue capacity')
   if(recovery){const intervalMs=recovery.intervalMs??10000,batchSize=recovery.batchSize??16;if(!Number.isSafeInteger(intervalMs)||intervalMs<50||intervalMs>60000||!Number.isSafeInteger(batchSize)||batchSize<1||batchSize>64)throw Error('Invalid cloud recovery budget');this.recovery={root:resolve(recovery.root),intervalMs,batchSize,release:recovery.release};this.scheduleScan(0)}
+ }
+ private borrow():NativeExportRenderer{
+  return {render:(...args)=>this.renderer.render(...args),...(this.renderer.renderTracked?{renderTracked:(...args:Parameters<NonNullable<NativeExportRenderer['renderTracked']>>)=>this.renderer.renderTracked!(...args)}:{}),close:async()=>{}}
  }
  private add(workspace:Workspace){
   let entry=this.entries.get(workspace.dataRootId)
   if(!entry){
    if(this.entries.size>=this.maxTeams)throw new CloudAccessError(503,'EXPORT_CAPACITY','导出队列繁忙，请稍后重试')
-   const borrowed:NativeExportRenderer={render:(...args)=>this.renderer.render(...args),...(this.renderer.renderTracked?{renderTracked:(...args:Parameters<NonNullable<NativeExportRenderer['renderTracked']>>)=>this.renderer.renderTracked!(...args)}:{}),close:async()=>{}}
-   entry={workspace,worker:new NativeExportWorker(workspace.store,borrowed,{release:this.recovery?.release}),reservations:0};this.entries.set(workspace.dataRootId,entry)
+   entry={workspace,worker:new NativeExportWorker(workspace.store,this.borrow(),{release:this.recovery?.release}),reservations:0};this.entries.set(workspace.dataRootId,entry)
   }
   return entry
  }
  private observeCleanupFailure(){
   if(!this.cleanupError&&[...this.entries.values()].some(entry=>entry.worker.cleanupFailure)){
-   this.cleanupError=new CloudAccessError(503,'EXPORT_CLEANUP_UNCERTAIN','渲染清理状态不明，导出队列已暂停');clearTimeout(this.scanTimer);clearTimeout(this.wakeTimer)
+   this.cleanupError=new CloudAccessError(503,'EXPORT_CLEANUP_UNCERTAIN','渲染清理状态不明，导出队列已暂停');clearTimeout(this.scanTimer);clearTimeout(this.wakeTimer);void this.recover()
   }
   return this.cleanupError
+ }
+ // A killed render pauses the pool only while its abandoned browser may still be
+ // alive. Force-tearing the shared renderer down and building a fresh one makes
+ // the fault bounded; a teardown that itself fails keeps the permanent pause.
+ private recover(){
+  if(this.recovering)return this.recovering
+  const attempt=(async()=>{
+   if(!this.rendererFactory||this.stopping)return false
+   let timer:ReturnType<typeof setTimeout>|undefined
+   try{await Promise.race([Promise.resolve().then(()=>this.renderer.close()),new Promise<never>((_,no)=>{timer=setTimeout(()=>no(new Error('renderer teardown timeout')),30000);timer.unref()})])}catch{return false}finally{clearTimeout(timer)}
+   const renderer=this.rendererFactory()
+   if(this.stopping){await renderer.close().catch(()=>{});return false}
+   this.renderer=renderer
+   for(const entry of this.entries.values()){
+    if(!entry.worker.cleanupFailure)continue
+    const previous=entry.worker
+    entry.worker=new NativeExportWorker(entry.workspace.store,this.borrow(),{release:this.recovery?.release});entry.nextAttemptAt=undefined
+    void previous.close().catch(()=>{})
+   }
+   this.cleanupError=undefined
+   return true
+  })()
+  this.recovering=attempt.then(ok=>{this.recovering=undefined;if(ok)this.kick()});return this.recovering
  }
  reserve(workspace:Workspace){
   const error=this.observeCleanupFailure();if(error)throw error

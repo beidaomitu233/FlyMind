@@ -52,3 +52,34 @@ test('existing task groups, group tools and clone/import targets remain explicit
   assert.deepEqual(first.document.content.groups,[])
  }finally{await cleanup(s.root)}
 })
+
+test('workspace groups nest up to four levels with cycle and depth enforcement',async()=>{
+ const s=await setup();try{
+  const root=await s.store.createGroup('项目',s.identity)
+  const l2=await s.store.createGroup('阶段一',s.identity,false,root.id)
+  const l3=await s.store.createGroup('冲刺A',s.identity,false,l2.id)
+  const l4=await s.store.createGroup('任务包',s.identity,false,l3.id)
+  const listed=await s.store.listGroups()
+  assert.equal(listed.find(g=>g.id===l4.id)!.parentId,l3.id)
+  await assert.rejects(s.store.createGroup('第五层',s.identity,false,l4.id),(e:any)=>e.code==='GROUP_DEPTH_LIMIT')
+  await assert.rejects(s.store.createGroup('悬空',s.identity,false,'group_missing'),(e:any)=>e.status===404)
+  const viaService=await s.service.organize('create-group',undefined,{name:'服务侧子分组',parentId:l3.id},s.identity)
+  assert.equal(viaService.group.parentId,l3.id)
+  await assert.rejects(s.service.organize('create-group',undefined,{name:'服务侧第五层',parentId:viaService.group.id},s.identity),(e:any)=>e.code==='GROUP_DEPTH_LIMIT')
+  // Reparent: moving a root under another group respects depth including its subtree.
+  const other=await s.store.createGroup('独立分支',s.identity)
+  await s.store.createGroup('独立子项',s.identity,false,other.id)
+  await assert.rejects(s.service.organize('rename-group',other.id,{name:'独立分支',expectedRevision:(await s.store.listGroups()).find(g=>g.id===other.id)!.revision,parentId:l4.id},s.identity),(e:any)=>e.code==='GROUP_DEPTH_LIMIT')
+  await assert.rejects(s.store.updateGroup(root.id,(await s.store.listGroups()).find(g=>g.id===root.id)!.revision,'项目',s.identity,l4.id),(e:any)=>e.code==='GROUP_CYCLE')
+  await assert.rejects(s.store.updateGroup(root.id,(await s.store.listGroups()).find(g=>g.id===root.id)!.revision,'项目',s.identity,root.id),(e:any)=>e.code==='GROUP_CYCLE')
+  const moved=await s.store.updateGroup(other.id,(await s.store.listGroups()).find(g=>g.id===other.id)!.revision,'独立分支',s.identity,l2.id)
+  assert.equal(moved.parentId,l2.id)
+  const after=await s.store.listGroups();assert.equal(after.find(g=>g.id===other.id)!.parentId,l2.id)
+  // Deleting lifts children to the deleted group's parent; diagrams stay ungrouped-by-FK.
+  await s.store.deleteGroup(l3.id,(await s.store.listGroups()).find(g=>g.id===l3.id)!.revision,s.identity)
+  const lifted=await s.store.listGroups()
+  assert.equal(lifted.find(g=>g.id===l4.id)!.parentId,l2.id)
+  assert.equal(lifted.find(g=>g.id===other.id)!.parentId,l2.id)
+  assert.ok(!lifted.some(g=>g.id===l3.id))
+ }finally{await cleanup(s.root)}
+})

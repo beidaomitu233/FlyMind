@@ -70,7 +70,9 @@ export function createCloudHTTP(options:CloudHTTPOptions){
  const mcp=oauth?new CloudOAuthMcpHost(oauth,{maxSessions:options.maxMcpSessions,idleMs:options.mcpSessionIdleMs}):undefined
  const workspaces=new CloudTeamWorkspaces(options.cloudDataRoot,options.identity??control,{maxOpenTeams:options.maxOpenTeams,release:releaseManifest})
  const rooms=new CloudCollaborationRooms(workspaces,{intervalMs:options.collaborationIntervalMs})
- const pool=new CloudExportPool(options.renderer??new NativeDrawioRenderer(),options.maxQueuedTeams??32,{root:options.cloudDataRoot,intervalMs:options.recoveryIntervalMs,batchSize:options.recoveryBatchSize,release:releaseManifest})
+ // An injected renderer is a fixed instance (tests); the default is a factory so a
+ // faulted renderer can be torn down and replaced instead of pausing exports forever.
+ const pool=new CloudExportPool(options.renderer??(()=>new NativeDrawioRenderer()),options.maxQueuedTeams??32,{root:options.cloudDataRoot,intervalMs:options.recoveryIntervalMs,batchSize:options.recoveryBatchSize,release:releaseManifest})
  const app=express(),secure=publicURL.protocol==='https:',cookieName=secure?'__Host-fm_cloud_session':'fm_cloud_session'
  app.disable('x-powered-by')
  app.use((req,res,next)=>{

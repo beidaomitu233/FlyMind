@@ -266,6 +266,29 @@ test('tracked cleanup rejection faults all teams and reports close and maintenan
  }finally{releaseA?.();releaseB?.();rejectQuiescence(Error('cleanup'));await pool.close().catch(()=>{});await cleanup(a.root);await cleanup(b.root)}
 })
 
+test('cloud pool recovers a cleanup failure by tearing down and replacing a factory renderer',async()=>{
+ const a=await setup(),b=await setup(),faulted=new Renderer(),replacement=new Renderer(),closeGate=deferred<void>(),teardown=deferred<never>();let rejectQuiescence!:(error:Error)=>void,builds=0
+ const quiescence=new Promise<void>((_yes,no)=>{rejectQuiescence=no});void quiescence.catch(()=>{});void teardown.promise.catch(()=>{})
+ faulted.close=async()=>{faulted.closed=true;teardown.resolve(Promise.reject(Error('renderer torn down')) as never);await closeGate.promise}
+ ;(faulted as any).renderTracked=(project:DrawingProjectV3,options:{signal:AbortSignal})=>{
+  faulted.action=()=>Promise.race([new Promise((_yes,no)=>options.signal.addEventListener('abort',()=>no(options.signal.reason),{once:true})),teardown.promise])
+  return {result:faulted.render(project),quiescence}
+ }
+ const pool=new CloudExportPool(()=>builds++===0?faulted:replacement,2);let releaseA:(()=>void)|undefined,releaseB:(()=>void)|undefined
+ try{
+  releaseA=pool.reserve({store:a.store,dataRootId:a.identity})
+  const first=await create(a,'recover-fault-a');releaseA();releaseA=undefined
+  await until(()=>faulted.calls.length===1);const worker=(pool as any).entries.get(a.identity).worker as NativeExportWorker
+  ;(worker as any).controller.abort(Object.assign(Error('cancelled fixture'),{code:'TEST_CANCELLED'}))
+  await untilAsync(async()=>(await a.exports.get(first.id)).status==='failed');rejectQuiescence(Error('private cleanup detail'))
+  await until(()=>!!(pool as any).cleanupError);assert.throws(()=>pool.reserve({store:b.store,dataRootId:b.identity}),(e:any)=>e.code==='EXPORT_CLEANUP_UNCERTAIN')
+  closeGate.resolve();await until(()=>!(pool as any).cleanupError);assert.ok(faulted.closed);assert.equal(builds,2)
+  releaseB=pool.reserve({store:b.store,dataRootId:b.identity});const second=await create(b,'recover-fault-b');releaseB();releaseB=undefined
+  await untilAsync(async()=>(await b.exports.get(second.id)).status==='succeeded')
+  assert.equal(replacement.calls.length,1);assert.equal((await a.exports.get(first.id)).status,'failed')
+ }finally{releaseA?.();releaseB?.();rejectQuiescence(Error('cleanup'));closeGate.resolve();await pool.close().catch(()=>{});await cleanup(a.root);await cleanup(b.root)}
+})
+
 test('stop is idempotent and waits for cancelled pipeline without claiming the next job',async()=>{
  const s=await setup(),renderer=new Renderer(),gate=deferred<Awaited<ReturnType<NativeExportRenderer['render']>>>(),worker=new NativeExportWorker(s.store,renderer)
  let closeCalls=0;renderer.close=async()=>{closeCalls++;renderer.closed=true}

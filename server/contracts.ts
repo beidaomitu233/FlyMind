@@ -73,7 +73,7 @@ export const renderingSchema=z.strictObject({
 }).describe('独立完整渲染配置；仅用户明确要求视觉调整时读取并修改，保留其他覆盖')
 
 const metadata={diagramId,title:z.string(),kind:diagramKind,revision,createdAt:z.number().positive().optional(),updatedAt:z.number().positive(),workspaceGroupId:z.string().nullable(),editorUrl:z.string()}
-export const workspaceGroupSchema=z.object({id:diagramId,name:z.string(),revision,createdAt:z.number().positive(),updatedAt:z.number().positive()})
+export const workspaceGroupSchema=z.object({id:diagramId,name:z.string(),revision,createdAt:z.number().positive(),updatedAt:z.number().positive(),parentId:z.string().nullable().optional().describe('父分组ID；分组可嵌套，最多4层')})
 export const groupOutput=z.object({group:workspaceGroupSchema})
 export const groupsOutput=z.object({groups:z.array(workspaceGroupSchema)})
 export const successOutput=z.object({success:z.literal(true)})

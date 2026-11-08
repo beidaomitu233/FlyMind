@@ -39,7 +39,7 @@ export class NativeClient implements NativeTransport {
   async capabilities(){return this.request<ReturnType<typeof nativeDocumentCapabilities>>('/native/capabilities')}
   async importBusiness(input:NativeImportRequest){return this.request<NativeDrawingRecord>('/native/imports','POST',input)}
   async previewImport(input:NativeImportRequest){return this.request<NativeImportPreview>('/native/imports/preview','POST',input)}
-  async groups(){return this.request<{groups:Array<{id:string;name:string}>}>('/native/groups')}
+  async groups(){return this.request<{groups:Array<{id:string;name:string;revision?:number;parentId?:string|null}>}>('/native/groups')}
   async organization(path:string,method:string,input?:unknown){return this.request<unknown>('/native'+path,method,input)}
   async trash(){return this.request<{diagrams:import('./sidebar-adapter').SidebarTrash[]}>('/native/trash')}
   async patchContent(id:string,input:{operations:unknown[];expectedRevision:number;requestId:string}){return this.request<NativeRecord>('/native/diagrams/'+encodeURIComponent(id)+'/content-patch','POST',input)}
