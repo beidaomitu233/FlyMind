@@ -2,6 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {DrawioHostController,HOST_STARTUP_TIMEOUT_MS,HOST_PREPARATION_TIMEOUT_MS,MAX_HOST_MESSAGE_BYTES,MAX_HOST_XML_BYTES,type HostXML,type HostError} from '../src/drawing/engine/drawio-host/controller'
 import {businessLibraryConfiguration,drawioHostURL} from '../src/drawing/engine/drawio-host/library'
+import {OPEN_STAGES,hostPhaseStage} from '../src/drawing/ui/boot-stages'
 import {hasUncommittedNativeText} from '../src/drawing/engine/drawio-host/editing'
 const xml='<mxGraphModel><root><mxCell id="0"/></root></mxGraphModel>'
 const collabXML='<mxfile><diagram id="live" name="page"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="a" parent="1" vertex="1" value="before"><mxGeometry x="20" y="20" width="100" height="40" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>'
@@ -138,6 +139,18 @@ test('ordinary documents skip eager MathJax but mathematical documents retain na
  assert.equal(new URL(drawioHostURL('http://localhost')).searchParams.has('math'),false)
 })
 
+test('open milestones stream as real host phases for cold and reused engines',()=>{
+ const phases:string[]=[],h=setup({onPhase:phase=>phases.push(phase)})
+ try{assert.deepEqual(phases,['configure']);h.boot();assert.deepEqual(phases,['configure','init','load','ready'])}finally{h.controller.dispose()}
+ const reused:string[]=[],w=setup({initialXML:collabXML,initializedEngine:true,onPhase:phase=>reused.push(phase)})
+ try{assert.deepEqual(reused,['load']);w.receive({event:'load',xml:collabXML});assert.deepEqual(reused,['load','ready'])}finally{w.controller.dispose()}
+})
+test('visible open stages stay friendly Chinese and follow the real milestone order',()=>{
+ assert.deepEqual([...OPEN_STAGES],['正在打开','图形引擎启动','画板启动','画布装配','图形渲染'])
+ for(const label of OPEN_STAGES){assert.match(label,/[\u4e00-\u9fff]/);assert.doesNotMatch(label,/chromium|wasm|drawio|bundle|iframe|mxgraph|runtime/i)}
+ assert.deepEqual((['configure','init','load','ready'] as const).map(hostPhaseStage),[1,2,3,4])
+ assert.equal(hostPhaseStage('closed'),1)
+})
 test('warm engine load requires exact document ACK and rejects delayed autosave from its previous document',()=>{
  const doc=(id:string)=>`<mxfile><diagram id="page"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><UserObject id="title" fmDocumentId="${id}" label="${id}"><mxCell parent="1" vertex="1"><mxGeometry width="100" height="30" as="geometry"/></mxCell></UserObject></root></mxGraphModel></diagram></mxfile>`
  const old=doc('old'),current=doc('current'),h=setup({initialXML:current,initializedEngine:true,requireDocumentIdentity:true})

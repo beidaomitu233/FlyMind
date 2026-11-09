@@ -11,6 +11,13 @@ export interface HiddenBrowser {browser:Browser;pid:number;profileDirectory:stri
 /** Fixed headless shell is a Windows console executable. Playwright's own
  * launch spawn omits windowsHide; own only this process and its private CDP pipe. */
 export const hiddenBrowserSpawnOptions=()=>({windowsHide:true,shell:false,stdio:['ignore','ignore','pipe','pipe','pipe'] as ['ignore','ignore','pipe','pipe','pipe']})
+/** Memory containment shared by both launch paths; none of these touch render or font quality.
+ * dev-shm: containers can mount a tiny /dev/shm that hard-crashes pages; fall back to /tmp.
+ * process-limit: a single render page never legitimately needs a second renderer process.
+ * caches: the throwaway profile cannot reuse them; keep scraps off disk and out of cache
+ * accounting. js-flags caps every V8 isolate at 512 MiB — a defined page OOM instead of a
+ * kernel SIGKILL of the fattest process (raster/canvas memory lives outside old-space). */
+export const RENDER_BROWSER_MEMORY_ARGS=['--disable-dev-shm-usage','--renderer-process-limit=1','--disk-cache-size=1','--media-cache-size=1','--js-flags=--max-old-space-size=512'] as const
 const delay=(ms:number)=>new Promise<void>(resolve=>{const timer=setTimeout(resolve,ms);timer.unref()})
 async function ownedTreeKill(child:ChildProcess){
  if(!child.pid||child.exitCode!==null||child.signalCode!==null)return
@@ -42,7 +49,7 @@ export async function launchHiddenBrowser(executablePath:string):Promise<HiddenB
   })();return closePromise
  }
  try{
-  child=spawn(executablePath,['--headless','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--disable-component-update','--disable-extensions','--disable-default-apps','--disable-sync','--disable-breakpad','--no-first-run','--no-default-browser-check','--enable-automation','--enable-unsafe-swiftshader','--hide-scrollbars','--mute-audio',`--user-data-dir=${profileDirectory}`,'--remote-debugging-pipe','--no-startup-window'],hiddenBrowserSpawnOptions())
+  child=spawn(executablePath,['--headless','--no-sandbox','--disable-background-networking','--disable-component-update','--disable-extensions','--disable-default-apps','--disable-sync','--disable-breakpad','--no-first-run','--no-default-browser-check','--enable-automation','--enable-unsafe-swiftshader','--hide-scrollbars','--mute-audio',...RENDER_BROWSER_MEMORY_ARGS,`--user-data-dir=${profileDirectory}`,'--remote-debugging-pipe','--no-startup-window'],hiddenBrowserSpawnOptions())
   child.once('error',error=>{ended=true;rejectStartup(error);notify('Browser process failed')})
   child.once('close',()=>{exitResolved=true;resolveExit();ended=true;if(!browser)rejectStartup(new NativeRenderError('BROWSER_START_FAILED','浏览器在连接前退出'));notify('Browser process exited');if(browser)void close().catch(()=>{})})
   ;(child.stdio[3] as Writable).once('error',error=>{ended=true;rejectStartup(error);notify('Browser write pipe failed')})

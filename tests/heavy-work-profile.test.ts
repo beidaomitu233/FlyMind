@@ -14,7 +14,10 @@ test('default and unknown profiles retain the original limits; compact is explic
  assert.deepEqual(resolveMemoryProfile('compact-1g'),{browserAdmissionBytes:384*MiB,svgAdmissionBytes:384*MiB,svgRssBytes:256*MiB,svgHeapMiB:160,browserPressureBytes:64*MiB})
  // The 1.5 GiB host keeps compact fonts on the original admission/process budgets.
  assert.deepEqual(resolveMemoryProfile('compact-1_5g'),resolveMemoryProfile(undefined))
- assert.equal(usesCompactFontSupply('compact-1g'),true);assert.equal(usesCompactFontSupply('compact-1_5g'),true);assert.equal(usesCompactFontSupply(undefined),false)
+ // The 1744 MiB slice admits a bounded browser tree (≈640 MiB) plus the pressure floor;
+ // below it a render is doomed mid-flight, so it must be refused at admission instead.
+ assert.deepEqual(resolveMemoryProfile('compact-1_7g'),{browserAdmissionBytes:768*MiB,svgAdmissionBytes:512*MiB,svgRssBytes:384*MiB,svgHeapMiB:256,browserPressureBytes:128*MiB})
+ assert.equal(usesCompactFontSupply('compact-1g'),true);assert.equal(usesCompactFontSupply('compact-1_5g'),true);assert.equal(usesCompactFontSupply('compact-1_7g'),true);assert.equal(usesCompactFontSupply(undefined),false)
  assert.deepEqual(HEAVY_MEMORY_PROFILE,resolveMemoryProfile('compact-1g'))
 })
 
@@ -28,6 +31,32 @@ test('compact SVG rejects below 384 MiB and uses the 160 MiB child heap',async()
 test('compact browser launch rejects below its admission before starting Chromium',async()=>{
  const renderer=new NativeDrawioRenderer() as any;renderer.sampleAdmissionMemory=async()=>384*MiB-1
  try{await assert.rejects(renderer.getBrowser(),{code:'RENDER_MEMORY_LOW'})}finally{await renderer.close()}
+})
+
+test('band pressure must persist for consecutive samples; critical depth aborts at once',async()=>{
+ // compact-1g floor is 64 MiB, so the band is [32,64): a lone transient dip recovers.
+ const renderer=new NativeDrawioRenderer() as any,job=new AbortController();let sampled=0
+ const dip=48*MiB,readings=[dip]
+ renderer.samplePressureMemory=async()=>{sampled++;return readings.length?readings.shift()!:256*MiB}
+ renderer.jobs.add(job)
+ const wait=(ms:number)=>new Promise(r=>setTimeout(r,ms)),untilSampled=async(n:number)=>{const end=Date.now()+3000;while(sampled<n){if(Date.now()>end)throw Error('pressure sample not reached');await wait(5)}}
+ try{
+  renderer.updatePressureMonitor();await untilSampled(2);await wait(120)
+  assert.equal(job.signal.aborted,false,'single transient dip cancelled the render')
+  readings.push(dip,dip,dip)
+  const cancelled=new Promise<void>(resolve=>job.signal.addEventListener('abort',()=>resolve(),{once:true}))
+  let timeout:ReturnType<typeof setTimeout>|undefined
+  try{await Promise.race([cancelled,new Promise<never>((_,reject)=>{timeout=setTimeout(()=>reject(Error('sustained band pressure did not cancel')),3000)})])}finally{clearTimeout(timeout)}
+  assert.equal(job.signal.reason.code,'RENDER_MEMORY_PRESSURE')
+ }finally{renderer.jobs.delete(job);await renderer.close()}
+ const critical=new NativeDrawioRenderer() as any,criticalJob=new AbortController();critical.samplePressureMemory=async()=>16*MiB;critical.jobs.add(criticalJob)
+ try{
+  critical.updatePressureMonitor()
+  const cancelled=new Promise<void>(resolve=>criticalJob.signal.addEventListener('abort',()=>resolve(),{once:true}))
+  let timeout:ReturnType<typeof setTimeout>|undefined
+  try{await Promise.race([cancelled,new Promise<never>((_,reject)=>{timeout=setTimeout(()=>reject(Error('critical pressure did not cancel')),2000)})])}finally{clearTimeout(timeout)}
+  assert.equal(criticalJob.signal.reason.code,'RENDER_MEMORY_PRESSURE')
+ }finally{critical.jobs.delete(criticalJob);await critical.close()}
 })
 
 test('compact renderer pressure monitor accepts 64 MiB and cancels below it',async()=>{

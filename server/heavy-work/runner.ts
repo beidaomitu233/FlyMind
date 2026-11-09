@@ -3,11 +3,15 @@ import {fileURLToPath} from 'node:url'
 import {types as utilTypes} from 'node:util'
 import {constants as bufferConstants} from 'node:buffer'
 import {availableHeavyMemory,childRSS} from './resources'
-import {HEAVY_MEMORY_PROFILE} from './memory-profile'
+import {HEAVY_MEMORY_PROFILE,PRESSURE_CONFIRM_SAMPLES} from './memory-profile'
 import {HeavyWorkError,type HeavyOperation,type HeavyReply} from './protocol'
 export {HeavyWorkError} from './protocol'
 const MiB=1024*1024
-export const SVG_HEAVY_WORK_ADMISSION_BYTES=512*MiB
+/** Active-profile alias retained for callers that need the same admission line. */
+export const SVG_HEAVY_WORK_ADMISSION_BYTES=HEAVY_MEMORY_PROFILE.svgAdmissionBytes
+/** Mid-render guard: headroom below the critical line aborts on first sight; the
+ * floor-to-critical band must persist for PRESSURE_CONFIRM_SAMPLES consecutive ticks. */
+const HEAVY_PRESSURE_FLOOR_BYTES=128*MiB,HEAVY_PRESSURE_CRITICAL_BYTES=64*MiB
 /** Exact UTF-8 size of a JSON string, without materializing its escaped copy. */
 function jsonStringBytes(value:string){
  let bytes=2,units=value.length+2
@@ -77,7 +81,7 @@ export class HeavyWorkRunner {
  private async pump(){
   if(this.active||this.closed)return
   const request=this.queue.shift();if(!request)return
-  let failure:Error|undefined,reply:HeavyReply|undefined,exited=false,monitor:ReturnType<typeof setInterval>|undefined,monitoring=false,settled=false
+  let failure:Error|undefined,reply:HeavyReply|undefined,exited=false,monitor:ReturnType<typeof setInterval>|undefined,monitoring=false,settled=false,lowSamples=0
   let finishActive!:()=>void
   const active={request,child:undefined as ChildProcess|undefined,finished:new Promise<void>(r=>{finishActive=r}),stop:(error:Error)=>{failure??=error;if(active.child&&!exited)active.child.kill('SIGKILL');else if(!active.child)done()}}
   this.active=active
@@ -109,8 +113,14 @@ export class HeavyWorkRunner {
     if(monitoring||exited)return;monitoring=true
     void Promise.all([(this.options.rss??childRSS)(child.pid!),(this.options.availableMemory??availableHeavyMemory)()]).then(([rss,available])=>{
      if(exited||this.active!==active)return
-     if(available<128*MiB)active.stop(new HeavyWorkError('HEAVY_WORK_MEMORY_PRESSURE','运行期间可用内存不足，已终止绘图计算，未提交新修订'))
-     else if(rss!==undefined&&rss>rssBudget)active.stop(new HeavyWorkError('HEAVY_WORK_MEMORY_LIMIT','绘图计算超过内存预算，未提交新修订'))
+     // Deep pressure aborts on first sight; the floor-to-critical band must persist so a
+     // transient reclaim/GC dip cannot kill a child that still has usable headroom.
+     if(available<HEAVY_PRESSURE_CRITICAL_BYTES)active.stop(new HeavyWorkError('HEAVY_WORK_MEMORY_PRESSURE','运行期间可用内存不足，已终止绘图计算，未提交新修订'))
+     else{
+      if(available<HEAVY_PRESSURE_FLOOR_BYTES){if(++lowSamples>=PRESSURE_CONFIRM_SAMPLES)active.stop(new HeavyWorkError('HEAVY_WORK_MEMORY_PRESSURE','运行期间可用内存持续不足，已终止绘图计算，未提交新修订'))}
+      else lowSamples=0
+      if(rss!==undefined&&rss>rssBudget)active.stop(new HeavyWorkError('HEAVY_WORK_MEMORY_LIMIT','绘图计算超过内存预算，未提交新修订'))
+     }
     }).catch(()=>{}).finally(()=>{monitoring=false})
    },100)
   }catch(error){failure??=error as Error;done()}

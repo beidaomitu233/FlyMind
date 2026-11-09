@@ -12,12 +12,16 @@ export interface HostReady {sessionKey:string}
 export interface HostXML extends HostReady {xml:string;reason:'save'|'autosave'}
 export interface HostError extends HostReady {code:string;message:string}
 export interface HostSaveRequested extends HostReady {reason:'save'|'autosave'}
+/** Real handshake milestones of one document open: engine boot -> board init -> document load -> rendered. */
+export type HostPhase='configure'|'init'|'load'|'ready'|'closed'
 interface HostMessage {origin:string;source:unknown;data:unknown}
 export interface DrawioHostOptions {
   sessionKey:string;initialXML:string;title?:string;origin:string
   source:()=>unknown
   post:(data:string,targetOrigin:string)=>void
   onReady?:(event:HostReady)=>void
+  /** Fired once for the constructor's initial phase and each real handshake transition. */
+  onPhase?:(phase:HostPhase)=>void
   onXML?:(event:HostXML)=>void
   onSaveRequested?:(event:HostSaveRequested)=>void
   onError?:(event:HostError)=>void
@@ -41,7 +45,7 @@ export class DrawioHostProtocolError extends Error {
 export class DrawioHostController {
   private documentIdentity:string|undefined
   private identity(xml:string){const n=parseNative(xml,{allowDanglingEdgeEndpoints:true});return [...n.cells.values()].map(e=>attr(e.object,'fmDocumentId')).find(Boolean)}
-  private phase:'configure'|'init'|'load'|'ready'|'closed'='configure'
+  private phase:HostPhase='configure'
   private committedLoad:{id:string;xml:string}|undefined
   private captureView:{scale:number;translate:{x:number;y:number}}|undefined
   private sequence=0
@@ -59,7 +63,9 @@ export class DrawioHostController {
     if(options.title!==undefined&&(typeof options.title!=='string'||options.title.length>1000))throw new DrawioHostProtocolError('INVALID_TITLE','标题过长或无效')
     this.startup=setTimeout(()=>this.fail('STARTUP_TIMEOUT','原生编辑器初始化超时'),options.startupTimeoutMs??HOST_STARTUP_TIMEOUT_MS)
     if(options.initializedEngine){this.phase='load';this.sendInitialLoad()}
+    this.options.onPhase?.(this.phase)
   }
+  private mark(phase:Exclude<HostPhase,'closed'>){this.phase=phase;this.options.onPhase?.(phase)}
   private sendInitialLoad(){this.send('load',{xml:this.options.initialXML,title:this.options.title??'',autosave:1,...(this.options.collaboration?{diffSync:true}:{})})}
   private report(code:string,message:string){this.options.onError?.({sessionKey:this.options.sessionKey,code,message})}
   private fail(code:string,message:string){this.report(code,message);this.dispose(new DrawioHostProtocolError(code,message))}
@@ -77,18 +83,18 @@ export class DrawioHostController {
     if(!object(data)||typeof data.event!=='string'){this.report('INVALID_MESSAGE','原生消息缺少有效 event');return}
     if(data.event==='configure'){
       if(this.phase!=='configure')return
-      this.phase='init';this.send('configure',{config:businessLibraryConfiguration(this.options.fontFamilies,this.options.browserFonts,this.options.fontSubset)});return
+      this.mark('init');this.send('configure',{config:businessLibraryConfiguration(this.options.fontFamilies,this.options.browserFonts,this.options.fontSubset)});return
     }
     if(data.event==='init'){
       if(this.phase!=='init')return
-      this.phase='load';this.sendInitialLoad();return
+      this.mark('load');this.sendInitialLoad();return
     }
     if(data.event==='load'&&this.phase==='ready'&&this.committedLoad){const request=this.committedLoad;if(data.xml!==request.xml)return;const pending=this.mergePending.get(request.id);if(!pending)return;this.committedLoad=undefined;this.mergePending.delete(request.id);clearTimeout(pending.timer);pending.resolve();return}
     if(data.event==='load'){
       if(this.phase!=='load')return
       if(this.options.initializedEngine&&data.xml!==this.options.initialXML)return
       if(!validXML(data.xml)){this.fail('INVALID_LOAD','原生加载回复缺少有效 XML');return}
-      clearTimeout(this.startup);this.startup=undefined;this.phase='ready';this.options.onReady?.({sessionKey:this.options.sessionKey});return
+      clearTimeout(this.startup);this.startup=undefined;this.mark('ready');this.options.onReady?.({sessionKey:this.options.sessionKey});return
     }
     if(data.event==='error'){
       if(typeof data.message==='string'&&data.message.length<=4000)this.report('EDITOR_ERROR',data.message)

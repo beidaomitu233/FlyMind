@@ -179,7 +179,7 @@ test('expired leases can restart; a late old worker cannot publish over the new 
 })
 
 test('timeout ignores a renderer that resolves late, and explicit retry gets a new immutable job',async()=>{
-  const s=await setup(),renderer=new Renderer(),gate=deferred<Awaited<ReturnType<NativeExportRenderer['render']>>>(),worker=new NativeExportWorker(s.store,renderer,{leaseMs:5000,timeoutMs:2000})
+  const s=await setup(),renderer=new Renderer(),gate=deferred<Awaited<ReturnType<NativeExportRenderer['render']>>>(),worker=new NativeExportWorker(s.store,renderer,{leaseMs:5000,timeoutMs:2000,maxAttempts:1})
   try{
     renderer.action=()=>gate.promise;const original=await create(s),attempt=worker.runOnce();await until(()=>renderer.calls.length===1);await untilAsync(async()=>(await s.exports.get(original.id)).status==='failed');const failed=await s.exports.get(original.id);assert.equal(failed.error?.code,'EXPORT_TIMEOUT');assert.equal(failed.files,undefined)
     const queued=await create(s,'behind-timeout');let finished=false;void attempt.then(()=>{finished=true});assert.strictEqual(worker.runOnce(),attempt);await sleep(20);assert.equal(finished,false);assert.equal((await s.store.getNativeExport(queued.id)).job.attempts,0)
@@ -289,19 +289,27 @@ test('cloud pool recovers a cleanup failure by tearing down and replacing a fact
  }finally{releaseA?.();releaseB?.();rejectQuiescence(Error('cleanup'));closeGate.resolve();await pool.close().catch(()=>{});await cleanup(a.root);await cleanup(b.root)}
 })
 
-test('stop is idempotent and waits for cancelled pipeline without claiming the next job',async()=>{
- const s=await setup(),renderer=new Renderer(),gate=deferred<Awaited<ReturnType<NativeExportRenderer['render']>>>(),worker=new NativeExportWorker(s.store,renderer)
+test('stop is idempotent, waits for cancelled pipeline and returns the job to the durable queue',async()=>{
+ const s=await setup(),renderer=new Renderer(),gate=deferred<Awaited<ReturnType<NativeExportRenderer['render']>>>(),worker=new NativeExportWorker(s.store,renderer,{retryBaseMs:30})
  let closeCalls=0;renderer.close=async()=>{closeCalls++;renderer.closed=true}
  try{
   const first=await create(s,'stop-a'),second=await create(s,'stop-b');renderer.action=()=>gate.promise
   const running=worker.runOnce();await until(()=>renderer.calls.length===1)
   const closing=worker.close();assert.strictEqual(worker.close(),closing)
-  await untilAsync(async()=>(await s.exports.get(first.id)).status==='failed');assert.equal(closeCalls,1)
+  await untilAsync(async()=>{const job=await s.exports.get(first.id);return job.status==='queued'&&job.error?.code==='EXPORT_WORKER_STOPPED'});assert.equal(closeCalls,1)
   let finished=false;void closing.then(()=>{finished=true});await sleep(20);assert.equal(finished,false)
   assert.equal((await s.store.getNativeExport(second.id)).job.attempts,0)
   gate.resolve(await rendered(s.record.document));await Promise.all([running,closing])
-  assert.equal((await s.exports.get(first.id)).status,'failed');await assert.rejects(s.exports.file(first.id,'png'),(e:any)=>e.code==='EXPORT_NOT_READY')
+  const returned=await s.exports.get(first.id);assert.equal(returned.status,'queued');assert.equal(returned.error?.code,'EXPORT_WORKER_STOPPED')
+  await assert.rejects(s.exports.file(first.id,'png'),(e:any)=>e.code==='EXPORT_NOT_READY')
   assert.equal(await worker.runOnce(),undefined);assert.equal(renderer.calls.length,1)
+  // The stopped worker cannot run again; a fresh worker resumes the same durable jobs.
+  const resumeRenderer=new Renderer(),resumed=new NativeExportWorker(s.store,resumeRenderer)
+  try{
+   await sleep(45);const replay=await resumed.runOnce();assert.equal(replay?.id,first.id);assert.equal(replay?.attempts,2);assert.equal(replay?.status,'succeeded')
+   const behind=await resumed.runOnce();assert.equal(behind?.id,second.id);assert.equal(behind?.status,'succeeded')
+   assert.equal((await s.exports.get(first.id)).error,undefined);assert.ok((await s.exports.get(first.id)).files?.png)
+  }finally{await resumed.close()}
  }finally{gate.resolve(await rendered(s.record.document));await worker.close();await cleanup(s.root)}
 })
 
@@ -309,12 +317,14 @@ test('stop during claim does not wait for an unresolved release or start renderi
  const s=await setup(),renderer=new Renderer(),claimGate=deferred<void>(),releaseGate=deferred<CloudReleaseManifest>(),claimStarted=deferred<void>()
  const originalClaim=s.store.claimNativeExport.bind(s.store)
  s.store.claimNativeExport=async(...args)=>{claimStarted.resolve();await claimGate.promise;return originalClaim(...args)}
- const worker=new NativeExportWorker(s.store,renderer,{release:releaseGate.promise})
+ const worker=new NativeExportWorker(s.store,renderer,{release:releaseGate.promise,retryBaseMs:30})
  try{
   const job=await create(s,'claim-stop'),running=worker.runOnce();await claimStarted.promise
   const closing=worker.close();claimGate.resolve()
   await Promise.race([closing,sleep(2000).then(()=>{throw Error('stop waited for unresolved release')})]);await running
-  assert.equal((await s.exports.get(job.id)).status,'failed');assert.equal((await s.exports.get(job.id)).error?.code,'EXPORT_WORKER_STOPPED');assert.equal(renderer.calls.length,0);assert.equal(renderer.closed,true)
+  const stopped=await s.exports.get(job.id);assert.equal(stopped.status,'queued');assert.equal(stopped.error?.code,'EXPORT_WORKER_STOPPED');assert.equal(renderer.calls.length,0);assert.equal(renderer.closed,true)
+  const resumed=new NativeExportWorker(s.store,new Renderer())
+  try{await sleep(45);const replay=await resumed.runOnce();assert.equal(replay?.attempts,2);assert.equal(replay?.status,'succeeded')}finally{await resumed.close()}
  }finally{claimGate.resolve();releaseGate.resolve({releaseId:'unused',appVersion:'1',policyBundleHash:'a'.repeat(64),standardVersion:'1',engineResourceKey:'b'.repeat(64),adapterVersion:'1',migrationLevel:1});await worker.close();await cleanup(s.root)}
 })
 
@@ -331,11 +341,13 @@ test('pool close attempts worker and renderer cleanup after scan and synchronous
 test('stop cancels an already waiting release without waiting for it to settle',async()=>{
  const s=await setup(),renderer=new Renderer(),releaseGate=deferred<CloudReleaseManifest>();let entered=false
  const release={then:(yes:(value:CloudReleaseManifest)=>unknown,no:(error:unknown)=>unknown)=>{entered=true;return releaseGate.promise.then(yes,no)}} as unknown as Promise<CloudReleaseManifest>
- const worker=new NativeExportWorker(s.store,renderer,{release})
+ const worker=new NativeExportWorker(s.store,renderer,{release,retryBaseMs:30})
  try{
   const job=await create(s,'release-stop'),running=worker.runOnce();await until(()=>entered)
   const closing=worker.close();await Promise.race([closing,sleep(2000).then(()=>{throw Error('stop waited for unresolved release')})]);await running
-  const failed=await s.exports.get(job.id);assert.equal(failed.status,'failed');assert.equal(failed.error?.code,'EXPORT_WORKER_STOPPED');assert.equal(renderer.calls.length,0)
+  const stopped=await s.exports.get(job.id);assert.equal(stopped.status,'queued');assert.equal(stopped.error?.code,'EXPORT_WORKER_STOPPED');assert.equal(renderer.calls.length,0)
+  const resumed=new NativeExportWorker(s.store,new Renderer())
+  try{await sleep(45);const replay=await resumed.runOnce();assert.equal(replay?.attempts,2);assert.equal(replay?.status,'succeeded')}finally{await resumed.close()}
  }finally{releaseGate.resolve({releaseId:'unused',appVersion:'1',policyBundleHash:'a'.repeat(64),standardVersion:'1',engineResourceKey:'b'.repeat(64),adapterVersion:'1',migrationLevel:1});await worker.close();await cleanup(s.root)}
 })
 
@@ -369,7 +381,7 @@ test('hard deadline covers stalled preparation and publication; late filesystem 
     // Leave ample budget for validation under the default suite/build CPU load.
     // The injected stall starts only after the intended stage has been observed.
     const timeoutMs=2000
-    const worker=new NativeExportWorker(s.store,renderer,{leaseMs:5000,timeoutMs,prepareArtifacts:async(...args)=>{
+    const worker=new NativeExportWorker(s.store,renderer,{leaseMs:5000,timeoutMs,maxAttempts:1,prepareArtifacts:async(...args)=>{
       if(stage==='prepare'){entered=true;await gate.promise}
       let prepared:Awaited<ReturnType<typeof prepareNativeArtifacts>>
       try{prepared=await prepareNativeArtifacts(...args)}catch(error){preparationError=error;finished=true;throw error}
@@ -423,4 +435,90 @@ test('renderer failure/invalid output never returns old artifacts and resource r
     await writeFile(path,Buffer.from('corrupt'))
     await assert.rejects(s.exports.file(first.id,'png'),(e:any)=>e.code==='EXPORT_ARTIFACT_CORRUPT')
   }finally{await worker.close();await cleanup(s.root)}
+})
+
+test('transient render failure returns to the durable queue with backoff and succeeds within the attempt budget',async()=>{
+ const s=await setup(),renderer=new Renderer(),worker=new NativeExportWorker(s.store,renderer,{retryBaseMs:150,retryCapMs:600})
+ let failures=0
+ renderer.action=async project=>{if(failures<2){failures++;throw Object.assign(Error('host memory pressure'),{code:'RENDER_MEMORY_PRESSURE'})}return rendered(project)}
+ try{
+  const job=await create(s)
+  const first=await worker.runOnce();assert.equal(first?.status,'queued');assert.equal(first?.error?.code,'RENDER_MEMORY_PRESSURE');assert.equal(first?.attempts,1);assert.equal(first?.leaseOwner,undefined);assert.equal(first?.leaseToken,undefined)
+  const notBefore=first!.leaseUntil!;assert.ok(notBefore>Date.now()-1000&&notBefore<=Date.now()+1000)
+  // The durable not-before gates claims and is reported to schedulers, not polled.
+  assert.deepEqual(await s.store.nativeExportQueueState(),{pending:true,ready:false,nextAttemptAt:notBefore})
+  const visible=await s.exports.get(job.id);assert.equal(visible.status,'queued');assert.equal(visible.error?.code,'RENDER_MEMORY_PRESSURE');assert.equal(visible.attempts,1)
+  await sleep(170);const second=await worker.runOnce();assert.equal(second?.status,'queued');assert.equal(second?.attempts,2)
+  assert.equal((await s.exports.get(job.id)).error?.code,'RENDER_MEMORY_PRESSURE')
+  await sleep(330);const done=await worker.runOnce();assert.equal(done?.status,'succeeded');assert.equal(done?.attempts,3)
+  const finished=await s.exports.get(job.id);assert.equal(finished.status,'succeeded');assert.equal(finished.error,undefined);assert.ok(finished.files?.png)
+  assert.equal(renderer.calls.length,3)
+  const activity=await s.store.listActivity({diagramId:content.id})
+  assert.equal(activity.items.filter(item=>item.action==='export-retry').length,2)
+  assert.equal(activity.items.filter(item=>item.action==='export-failed').length,0)
+ }finally{await worker.close();await cleanup(s.root)}
+})
+
+test('transient retries exhaust into a durable failure with the real error code',async()=>{
+ const s=await setup(),renderer=new Renderer(),worker=new NativeExportWorker(s.store,renderer,{retryBaseMs:20})
+ renderer.action=async()=>{throw Object.assign(Error('admission refused'),{code:'RENDER_MEMORY_LOW'})}
+ try{
+  const job=await create(s)
+  const first=await worker.runOnce();assert.equal(first?.status,'queued');assert.equal(first?.attempts,1)
+  await sleep(35);const second=await worker.runOnce();assert.equal(second?.status,'queued');assert.equal(second?.attempts,2)
+  await sleep(60);const third=await worker.runOnce();assert.equal(third?.status,'failed');assert.equal(third?.error?.code,'RENDER_MEMORY_LOW');assert.equal(third?.attempts,3)
+  const done=await s.exports.get(job.id);assert.equal(done.status,'failed');assert.equal(done.error?.code,'RENDER_MEMORY_LOW');assert.equal(renderer.calls.length,3)
+  assert.equal((await s.store.nativeExportQueueState()).pending,false);assert.equal(await worker.runOnce(),undefined)
+ }finally{await worker.close();await cleanup(s.root)}
+})
+
+test('permanent render rejections fail immediately without consuming retry attempts',async()=>{
+ const s=await setup(),renderer=new Renderer(),worker=new NativeExportWorker(s.store,renderer,{retryBaseMs:20})
+ renderer.action=async()=>{throw Object.assign(Error('oversized'),{code:'OUTPUT_BUDGET'})}
+ try{
+  const job=await create(s)
+  const failed=await worker.runOnce();assert.equal(failed?.status,'failed');assert.equal(failed?.error?.code,'OUTPUT_BUDGET');assert.equal(failed?.attempts,1);assert.equal(renderer.calls.length,1)
+  assert.equal((await s.store.nativeExportQueueState()).pending,false)
+  const visible=await s.exports.get(job.id);assert.equal(visible.status,'failed');assert.equal(visible.error?.code,'OUTPUT_BUDGET')
+ }finally{await worker.close();await cleanup(s.root)}
+})
+
+test('a requeued job survives the renderer factory rebuild and finishes on the replacement',async()=>{
+ const a=await setup(),b=await setup(),faulted=new Renderer(),replacement=new Renderer();let builds=0,rejectQuiescence!:(error:Error)=>void
+ const quiescence=new Promise<void>((_yes,no)=>{rejectQuiescence=no});void quiescence.catch(()=>{})
+ ;(faulted as any).renderTracked=(project:DrawingProjectV3)=>{
+  faulted.action=async()=>{throw Object.assign(Error('host memory pressure'),{code:'RENDER_MEMORY_PRESSURE'})}
+  return {result:faulted.render(project),quiescence}
+ }
+ const pool=new CloudExportPool(()=>builds++===0?faulted:replacement,2);let releaseA:(()=>void)|undefined
+ try{
+  releaseA=pool.reserve({store:a.store,dataRootId:a.identity});const job=await create(a,'recover-requeue');releaseA();releaseA=undefined
+  await until(()=>faulted.calls.length===1)
+  // The job is durably requeued before the cleanup fault is latched.
+  await untilAsync(async()=>{const state=await a.exports.get(job.id);return state.status==='queued'&&state.error?.code==='RENDER_MEMORY_PRESSURE'})
+  rejectQuiescence(Error('private cleanup detail'))
+  await until(()=>!(pool as any).cleanupError&&builds===2);assert.ok(faulted.closed)
+  await untilAsync(async()=>(await a.exports.get(job.id)).status==='succeeded')
+  const done=await a.exports.get(job.id);assert.equal(done.attempts,2);assert.equal(done.error,undefined)
+  assert.equal(replacement.calls.length,1);assert.equal(faulted.calls.length,1)
+ }finally{releaseA?.();rejectQuiescence(Error('cleanup'));await pool.close().catch(()=>{});await cleanup(a.root);await cleanup(b.root)}
+})
+
+test('rapid consecutive exports across teams stay serial and isolated while a transient failure retries',async()=>{
+ const a=await setup(),b=await setup(),renderer=new Renderer(),pool=new CloudExportPool(renderer,2)
+ let releaseA:(()=>void)|undefined,releaseB:(()=>void)|undefined,pressure=true
+ renderer.action=async project=>{if(pressure){pressure=false;throw Object.assign(Error('host memory pressure'),{code:'RENDER_MEMORY_PRESSURE'})}return rendered(project)}
+ try{
+  releaseA=pool.reserve({store:a.store,dataRootId:a.identity});releaseB=pool.reserve({store:b.store,dataRootId:b.identity})
+  const first=await create(a,'burst-a'),second=await create(b,'burst-b');releaseA();releaseA=undefined;releaseB();releaseB=undefined
+  await untilAsync(async()=>(await b.exports.get(second.id)).status==='succeeded')
+  await untilAsync(async()=>(await a.exports.get(first.id)).status==='succeeded')
+  const doneA=await a.exports.get(first.id),doneB=await b.exports.get(second.id)
+  assert.equal(doneA.attempts,2);assert.equal(doneB.attempts,1);assert.notEqual(first.id,second.id)
+  // One shared renderer, three serial renders, no cross-team overlap or store mixing.
+  assert.equal(renderer.calls.length,3);assert.equal(renderer.maxActive,1)
+  assert.equal(sql(a.store,db=>(db.prepare('SELECT count(*) n FROM native_export_jobs').get() as any).n),1)
+  assert.equal(sql(b.store,db=>(db.prepare('SELECT count(*) n FROM native_export_jobs').get() as any).n),1)
+  assert.ok((await a.exports.file(first.id,'png')).sha256.length===64);assert.ok((await b.exports.file(second.id,'png')).sha256.length===64)
+ }finally{releaseA?.();releaseB?.();await pool.close();await cleanup(a.root);await cleanup(b.root)}
 })

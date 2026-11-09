@@ -3,12 +3,12 @@ import {randomUUID} from 'node:crypto'
 import {resolve} from 'node:path'
 import express from 'express'
 import {chromium,type Browser,type BrowserContext} from 'playwright-core'
-import {launchHiddenBrowser,type HiddenBrowser} from './hidden-browser'
+import {launchHiddenBrowser,RENDER_BROWSER_MEMORY_ARGS,type HiddenBrowser} from './hidden-browser'
 import {resolveRuntimeAssets,checkRuntimeAssets,runtimeAssetsRouter} from './assets'
 import {NativeRenderError,type NativeRenderOptions,type NativeRenderResult,type RuntimeAssetPaths} from './types'
 import {RENDER_BUDGET,exportScale} from './budgets'
 import {runHeavyWork,transferSVGProof} from '../heavy-work/runner'
-import {HEAVY_MEMORY_PROFILE,usesCompactFontSupply} from '../heavy-work/memory-profile'
+import {HEAVY_MEMORY_PROFILE,PRESSURE_CONFIRM_SAMPLES,usesCompactFontSupply} from '../heavy-work/memory-profile'
 import {availableHeavyMemory} from '../heavy-work/resources'
 import type {NativeDrawingProject} from '../../src/drawing/engine/types'
 import {validateNativeProject,isNativeCanvasProject,assertNativeResourceSafety,nativeCanvasRenderSignature} from '../../src/drawing/engine/native-canvas'
@@ -66,7 +66,7 @@ export class NativeDrawioRenderer {
  private browserCloseError?:unknown
  private pressureGate?:{promise:Promise<void>;release:()=>void}
  private readonly packageWorks=new Set<Promise<unknown>>()
- private pressureMonitor?:{active:boolean;sampling:boolean;timer?:ReturnType<typeof setInterval>}
+ private pressureMonitor?:{active:boolean;sampling:boolean;lowSamples:number;timer?:ReturnType<typeof setInterval>}
  private pressureSequence=0
  private lastPressureError?:NativeRenderError
  private readonly browserIdleMs:number
@@ -112,10 +112,17 @@ export class NativeDrawioRenderer {
  private updatePressureMonitor(){
   if(this.closed||this.browserCloseError||!this.jobs.size&&!this.browser&&!this.browserClosing){const old=this.pressureMonitor;if(old){old.active=false;clearInterval(old.timer);this.pressureMonitor=undefined}return}
   if(this.pressureMonitor)return
-  const monitor:{active:boolean;sampling:boolean;timer?:ReturnType<typeof setInterval>}={active:true,sampling:false};this.pressureMonitor=monitor
+  const monitor:{active:boolean;sampling:boolean;lowSamples:number;timer?:ReturnType<typeof setInterval>}={active:true,sampling:false,lowSamples:0};this.pressureMonitor=monitor
   const tick=()=>{if(!monitor.active||monitor.sampling)return;monitor.sampling=true;const owner=this.browser;let deadline:ReturnType<typeof setTimeout>|undefined
    const sampled=Promise.race([Promise.resolve().then(()=>this.samplePressureMemory()),new Promise<never>((_,reject)=>{deadline=setTimeout(()=>reject(Error('memory sample timeout')),500);deadline.unref()})])
-   void sampled.then(value=>{if(!Number.isFinite(value)||value<0)throw Error('invalid memory sample');return value<HEAVY_MEMORY_PROFILE.browserPressureBytes?new NativeRenderError('RENDER_MEMORY_PRESSURE','绘图期间可用内存不足，已取消渲染'):undefined},()=>new NativeRenderError('RENDER_MEMORY_CHECK_FAILED','绘图期间无法确认可用内存，已取消渲染'))
+   void sampled.then(value=>{if(!Number.isFinite(value)||value<0)throw Error('invalid memory sample')
+    const floor=HEAVY_MEMORY_PROFILE.browserPressureBytes
+    // Deep pressure aborts on first sight. The band between floor/2 and floor must persist
+    // for consecutive ticks: a transient reclaim/GC dip no longer kills a render that still
+    // has usable headroom, while a real shortage can never linger unnoticed.
+    if(value<floor/2)return new NativeRenderError('RENDER_MEMORY_PRESSURE','绘图期间可用内存不足，已取消渲染')
+    if(value<floor){monitor.lowSamples++;return monitor.lowSamples>=PRESSURE_CONFIRM_SAMPLES?new NativeRenderError('RENDER_MEMORY_PRESSURE','绘图期间可用内存不足，已取消渲染'):undefined}
+    monitor.lowSamples=0;return undefined},()=>new NativeRenderError('RENDER_MEMORY_CHECK_FAILED','绘图期间无法确认可用内存，已取消渲染'))
     .catch(()=>new NativeRenderError('RENDER_MEMORY_CHECK_FAILED','绘图期间无法确认可用内存，已取消渲染'))
     .then(error=>{if(!error||!monitor.active||this.closed||this.browser!==owner)return
      monitor.active=false;clearInterval(monitor.timer);if(this.pressureMonitor===monitor)this.pressureMonitor=undefined
@@ -163,7 +170,7 @@ export class NativeDrawioRenderer {
    if(await this.sampleAdmissionMemory()<HEAVY_MEMORY_PROFILE.browserAdmissionBytes)throw new NativeRenderError('RENDER_MEMORY_LOW','可用内存不足，未启动绘图浏览器')
    if(this.closed)throw new NativeRenderError('RENDERER_CLOSED','renderer 已关闭')
    if(this.pressureSequence!==pressureSequence)throw this.lastPressureError
-   const browser=launchedBrowser=process.platform==='win32'?(owned=await launchHiddenBrowser(this.assets.browserExecutable)).browser:await chromium.launch({executablePath:this.assets.browserExecutable,headless:true,chromiumSandbox:true,args:['--disable-background-networking','--disable-component-update']})
+   const browser=launchedBrowser=process.platform==='win32'?(owned=await launchHiddenBrowser(this.assets.browserExecutable)).browser:await chromium.launch({executablePath:this.assets.browserExecutable,headless:true,chromiumSandbox:true,args:['--disable-background-networking','--disable-component-update','--disable-extensions','--disable-default-apps','--disable-sync','--disable-breakpad','--no-first-run','--no-default-browser-check','--enable-unsafe-swiftshader','--hide-scrollbars','--mute-audio',...RENDER_BROWSER_MEMORY_ARGS]})
    if(owned)this.ownedBrowser=owned
    if(this.closed||browser.version()!==RUNTIME_BROWSER_VERSION){try{if(owned)await owned.close();else await browser.close()}catch(cleanupError){this.browserCloseError=cleanupError;throw cleanupError}throw new NativeRenderError(this.closed?'RENDERER_CLOSED':'BROWSER_VERSION_MISMATCH',this.closed?'renderer 已关闭':`需要 ${RUNTIME_BROWSER_VERSION}，实际 ${browser.version()}`)}
    browser.on('disconnected',()=>this.browserDisconnected(launching))

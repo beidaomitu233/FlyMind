@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import {onMounted,onBeforeUnmount,ref,watch,nextTick} from 'vue'
-import {DrawioHostController,DrawioHostProtocolError,type HostReady,type HostXML,type HostError,type HostSaveRequested} from '../engine/drawio-host/controller'
+import {DrawioHostController,DrawioHostProtocolError,type HostPhase,type HostReady,type HostXML,type HostError,type HostSaveRequested} from '../engine/drawio-host/controller'
 import {drawioHostURL} from '../engine/drawio-host/library'
 import {applyDrawioAppearance,type DrawioAppearance} from '../engine/drawio-host/appearance'
 import {applyBrowserFonts} from '../engine/browser-fonts'
 import {hasUncommittedNativeText} from '../engine/drawio-host/editing'
 
 const props=defineProps<{sessionKey:string;initialXML:string;title?:string;appearance?:DrawioAppearance;collaboration?:boolean}>()
-const emit=defineEmits<{ready:[event:HostReady];xml:[event:HostXML];error:[event:HostError];saveRequested:[event:HostSaveRequested];historyRequested:[action:'undo'|'redo']}>()
+const emit=defineEmits<{ready:[event:HostReady];xml:[event:HostXML];error:[event:HostError];saveRequested:[event:HostSaveRequested];historyRequested:[action:'undo'|'redo'];phase:[event:{sessionKey:string;phase:HostPhase}]}>()
 // Each binding is immutable until explicit same-workspace loadDocument. Saving never reloads it.
 let initial={sessionKey:props.sessionKey,initialXML:props.initialXML,title:props.title}
 const iframe=ref<HTMLIFrameElement>(),src=ref<string>(),visible=ref(false),loadFailed=ref(false),attempt=ref(0)
@@ -36,7 +36,7 @@ function boot(initializedEngine=false){
   if(disposed)return
   visible.value=false;loadFailed.value=false;cancelReveal()
   try{
-    controller=new DrawioHostController({...initial,initializedEngine,browserFonts:true,requireDocumentIdentity:initial.initialXML.includes('fmDocumentId='),collaboration:props.collaboration,origin:window.location.origin,source:()=>iframe.value?.contentWindow,
+    controller=new DrawioHostController({...initial,initializedEngine,browserFonts:true,requireDocumentIdentity:initial.initialXML.includes('fmDocumentId='),collaboration:props.collaboration,origin:window.location.origin,source:()=>iframe.value?.contentWindow,onPhase:phase=>emit('phase',{sessionKey:initial.sessionKey,phase}),
       post:(data,origin)=>{if(!iframe.value?.contentWindow)throw new Error('编辑器窗口不存在');if(data.startsWith('{"action":"configure",')||data.startsWith('{"action":"load",')){const document=iframe.value.contentDocument;if(document?.head)applyBrowserFonts(document)}iframe.value.contentWindow.postMessage(data,origin)},
       readViewport:()=>{const el=iframe.value?.contentDocument?.querySelector('.geDiagramContainer');if(!el||!Number.isFinite(el.scrollLeft)||!Number.isFinite(el.scrollTop))throw new DrawioHostProtocolError('VIEWPORT_UNAVAILABLE','当前画布不可读');return {scrollLeft:el.scrollLeft,scrollTop:el.scrollTop}},
       onReady:reveal,onXML:e=>emit('xml',e),onError:e=>{if(!visible.value){cancelReveal();loadFailed.value=true}emit('error',e)},onSaveRequested:e=>emit('saveRequested',e)})

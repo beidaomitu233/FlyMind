@@ -375,8 +375,12 @@ export class DiagramStore {
       if(!pending)return {pending:false,ready:false}
       const running=db.prepare("SELECT MAX(lease_until) AS until FROM native_export_jobs WHERE status='running' AND lease_until>?").get(now) as {until:number|null}
       if(running.until!==null)return {pending:true,ready:false,nextAttemptAt:running.until}
-      const ready=!!db.prepare("SELECT 1 FROM native_export_jobs WHERE status='queued' OR (status='running' AND lease_until<=?) LIMIT 1").get(now)
-      return {pending:true,ready}
+      const ready=!!db.prepare("SELECT 1 FROM native_export_jobs WHERE status IN ('queued','running') AND (lease_until IS NULL OR lease_until<=?) LIMIT 1").get(now)
+      if(ready)return {pending:true,ready:true}
+      // A queued row's lease_until is its requeue not-before; report the earliest
+      // deferred wake so schedulers sleep instead of polling a bounded backoff.
+      const deferred=db.prepare("SELECT MIN(lease_until) AS until FROM native_export_jobs WHERE status='queued' AND lease_until>?").get(now) as {until:number|null}
+      return {pending:true,ready:false,...(deferred.until!==null?{nextAttemptAt:deferred.until}:{})}
     })
   }
   async claimNativeExport(owner:string,leaseMs:number,now=Date.now(),maxAttempts=3):Promise<StoredNativeExport|undefined>{
@@ -385,7 +389,8 @@ export class DiagramStore {
       if(!this.exportSchema(db))return undefined
       if(db.prepare("SELECT 1 FROM native_export_jobs WHERE status='running' AND lease_until>? LIMIT 1").get(now))return undefined
       for(;;){
-        const row=db.prepare("SELECT * FROM native_export_jobs WHERE status='queued' OR (status='running' AND lease_until<=?) ORDER BY created_at,id LIMIT 1").get(now)
+        // lease_until doubles as the durable not-before on requeued rows.
+        const row=db.prepare("SELECT * FROM native_export_jobs WHERE status IN ('queued','running') AND (lease_until IS NULL OR lease_until<=?) ORDER BY created_at,id LIMIT 1").get(now)
         if(!row)return undefined
         const job=this.exportRecord(row)
         let failure:{code:string;message:string}|undefined
@@ -420,6 +425,12 @@ export class DiagramStore {
   }
   async failNativeExport(id:string,owner:string,token:string,error:{code:string;message:string},now=Date.now()){
     return this.transaction(db=>{const job=this.exportLease(db,id,owner,token,now,error.code==='EXPORT_TIMEOUT');db.prepare("UPDATE native_export_jobs SET status='failed',error=?,updated_at=?,lease_owner=NULL,lease_until=NULL WHERE id=? AND status='running' AND lease_owner=? AND lease_token=?").run(JSON.stringify(error),now,id,owner,token);this.activity(db,{action:'export-failed',diagramId:job.diagramId,exportId:id,toRevision:job.revision});return this.exportRow(db,id)})
+  }
+  /** Lease-checked bounded retry: the same row returns to the queue under a
+   * durable not-before (stored in lease_until); a stale owner cannot requeue. */
+  async requeueNativeExport(id:string,owner:string,token:string,error:{code:string;message:string},notBefore:number,now=Date.now()){
+    if(!Number.isSafeInteger(notBefore)||notBefore<0||notBefore>now+3600000)throw new StoreError('导出重试时间无效')
+    return this.transaction(db=>{const job=this.exportLease(db,id,owner,token,now,error.code==='EXPORT_TIMEOUT');db.prepare("UPDATE native_export_jobs SET status='queued',error=?,updated_at=?,lease_owner=NULL,lease_token=NULL,lease_until=? WHERE id=? AND status='running' AND lease_owner=? AND lease_token=?").run(JSON.stringify(error),now,notBefore,id,owner,token);this.activity(db,{action:'export-retry',diagramId:job.diagramId,exportId:id,toRevision:job.revision});return this.exportRow(db,id)})
   }
   async backup(){await mkdir(join(this.root,'backups'),{recursive:true});const destination=join(this.root,'backups','flymind-'+Date.now()+'-'+randomUUID().slice(0,8)+'.sqlite'),db=this.connect();try{await db.backup(destination);return destination}finally{db.close()}}
   async nativeImportSource(id:string):Promise<NativeImportSource>{return this.use(db=>{this.row(db,id);const exists=db.prepare("SELECT 1 FROM sqlite_master WHERE name='native_import_sources'").get(),row=exists?db.prepare('SELECT source FROM native_import_sources WHERE diagram_id=?').get(id) as {source:string}|undefined:undefined;if(!row)throw new StoreError('此图没有文件导入来源',404,undefined,'IMPORT_SOURCE_NOT_FOUND');return JSON.parse(row.source)})}

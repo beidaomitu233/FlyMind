@@ -1,6 +1,6 @@
 # FlyMind 服务组内存边界（待安装和目标机验收）
 
-仓库提供 `deploy/cloud/systemd/flymind.slice` 和三个服务的 `10-flymind-slice.conf`。它们是部署材料，不会随应用候选自动安装。`MemoryHigh=1472M` 是回收压力阈值，`MemoryMax=1536M` 为三个服务及其留在服务 cgroup 中的后代共同使用的硬上限；`MemorySwapMax=0` 禁止该组使用 swap。内核可在上限下终止任务，限额本身不保证绘图或发布成功。软阈值高于 1536−128 MiB，避免配置值与应用 128 MiB 压力线重合；两者采样和计量口径不同，不能保证一定先取消任务。
+仓库提供 `deploy/cloud/systemd/flymind.slice` 和三个服务的 `10-flymind-slice.conf`。它们是部署材料，不会随应用候选自动安装。`MemoryHigh=1680M` 是回收压力阈值，`MemoryMax=1744M` 为三个服务及其留在服务 cgroup 中的后代共同使用的硬上限；`MemorySwapMax=0` 禁止该组使用 swap。内核可在上限下终止任务，限额本身不保证绘图或发布成功。软阈值高于 1744−128 MiB，避免配置值与应用 128 MiB 压力线重合；两者采样和计量口径不同，不能保证一定先取消任务。
 
 ## 已知安装缺口
 

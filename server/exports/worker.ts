@@ -7,7 +7,15 @@ import {prepareNativeArtifacts} from './artifacts'
 import type {NativeExportRenderer,StoredNativeExport} from './types'
 import {assertExecutionReleaseAvailable,type CloudReleaseManifest} from '../cloud/mcp-compat'
 
-export interface NativeExportWorkerOptions {release?:Promise<CloudReleaseManifest>;leaseMs?:number;timeoutMs?:number;pollMs?:number;maxAttempts?:number;heartbeat?:boolean;onError?:(error:unknown,jobId:string)=>void;prepareArtifacts?:typeof prepareNativeArtifacts}
+/** Failures that may clear on their own (memory pressure, timeouts, worker or
+ * renderer lifecycle interrupts, busy stores). Everything else — content,
+ * budget, supply or validation rejections — is a durable per-snapshot failure
+ * and must not burn attempts re-rendering the same immutable snapshot. */
+export const RETRYABLE_EXPORT_CODES:ReadonlySet<string>=new Set([
+ 'RENDER_MEMORY_PRESSURE','RENDER_MEMORY_LOW','RENDER_MEMORY_CHECK_FAILED','HEAVY_WORK_MEMORY_LOW','HEAVY_WORK_MEMORY_PRESSURE',
+ 'RENDER_TIMEOUT','EXPORT_TIMEOUT','HEAVY_WORK_TIMEOUT','RENDERER_BUSY','RENDERER_CLOSED','HEAVY_WORK_BUSY','HEAVY_WORK_CLOSED',
+ 'BROWSER_CLEANUP_FAILED','EXPORT_WORKER_STOPPED','EXPORT_CANCELLED','ABORTED','HEAVY_WORK_ABORTED','SQLITE_BUSY','SQLITE_LOCKED'])
+export interface NativeExportWorkerOptions {release?:Promise<CloudReleaseManifest>;leaseMs?:number;timeoutMs?:number;pollMs?:number;maxAttempts?:number;retryBaseMs?:number;retryCapMs?:number;heartbeat?:boolean;onError?:(error:unknown,jobId:string)=>void;prepareArtifacts?:typeof prepareNativeArtifacts}
 export class NativeExportWorker {
   readonly owner=randomUUID()
   private active:Promise<StoredNativeExport|undefined>|undefined
@@ -67,10 +75,20 @@ export class NativeExportWorker {
     }catch(error){
       clearInterval(heartbeat);heartbeat=undefined;clearTimeout(timeout);timeout=undefined
       try{this.options.onError?.(error,job.id)}catch{/* Diagnostics cannot change lease fencing. */}
-      const e=error as {code?:string;message?:string}
+      const e=error as {code?:string;message?:string;status?:number}
       // Native renderer/filesystem diagnostics may contain private installation paths.
       // Public errors expose the stable code, while never returning an older image.
       const code=e.code||'EXPORT_FAILED'
+      const maxAttempts=this.options.maxAttempts??3
+      if((RETRYABLE_EXPORT_CODES.has(code)||e.status===423)&&job.attempts<maxAttempts){
+        // attempts was already incremented at claim; the same immutable snapshot
+        // goes back to queued under a durable not-before, so a crash or renderer
+        // factory rebuild cannot drop the job or let a stale owner double-run it.
+        const base=this.options.retryBaseMs??1000,cap=this.options.retryCapMs??30000
+        const notBefore=Date.now()+Math.max(0,Math.min(cap,base*2**(job.attempts-1)))
+        const transient=code==='EXPORT_TIMEOUT'?'后台渲染超时，正在自动重试':`后台导出暂时失败（${code}），正在自动重试`
+        try{return await this.store.requeueNativeExport(job.id,this.owner,job.leaseToken!,{code,message:transient},notBefore)}catch{return undefined}
+      }
       try{return await this.store.failNativeExport(job.id,this.owner,job.leaseToken!,{code,message:code==='EXPORT_TIMEOUT'?'后台渲染超时，请显式重试':`后台导出失败（${code}），请检查运行环境后重试`})}catch{return undefined}
     }finally{
       clearInterval(heartbeat);clearTimeout(timeout);if(this.controller===controller)this.controller=undefined
