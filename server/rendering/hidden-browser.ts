@@ -13,11 +13,11 @@ export interface HiddenBrowser {browser:Browser;pid:number;profileDirectory:stri
 export const hiddenBrowserSpawnOptions=()=>({windowsHide:true,shell:false,stdio:['ignore','ignore','pipe','pipe','pipe'] as ['ignore','ignore','pipe','pipe','pipe']})
 /** Memory containment shared by both launch paths; none of these touch render or font quality.
  * dev-shm: containers can mount a tiny /dev/shm that hard-crashes pages; fall back to /tmp.
- * process-limit: a single render page never legitimately needs a second renderer process.
  * caches: the throwaway profile cannot reuse them; keep scraps off disk and out of cache
- * accounting. js-flags caps every V8 isolate at 512 MiB — a defined page OOM instead of a
- * kernel SIGKILL of the fattest process (raster/canvas memory lives outside old-space). */
-export const RENDER_BROWSER_MEMORY_ARGS=['--disable-dev-shm-usage','--renderer-process-limit=1','--disk-cache-size=1','--media-cache-size=1','--js-flags=--max-old-space-size=512'] as const
+ * accounting. (renderer-process-limit and js heap caps were tried and reverted: a capped
+ * isolate GC-thrashes on heavy canvases and a stalled extra renderer shows up only as a
+ * RENDER_TIMEOUT, with no distinguishing signal.) */
+export const RENDER_BROWSER_MEMORY_ARGS=['--disable-dev-shm-usage','--disk-cache-size=1','--media-cache-size=1'] as const
 const delay=(ms:number)=>new Promise<void>(resolve=>{const timer=setTimeout(resolve,ms);timer.unref()})
 async function ownedTreeKill(child:ChildProcess){
  if(!child.pid||child.exitCode!==null||child.signalCode!==null)return
