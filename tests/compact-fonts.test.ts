@@ -45,6 +45,8 @@ test('unsupported dynamic text, shapes, resources and shaping conservatively ret
   n=>vertex(n).cell.setAttribute('style','shape=mxgraph.aws4.group;html=0;'),
   n=>vertex(n).cell.setAttribute('style','inheritedStyle;html=0;'),
   n=>vertex(n).cell.setAttribute('style','text;html=0;fontFamily=Noto Sans CJK SC;unknown=1;'),
+  n=>vertex(n).cell.setAttribute('style','shape=rectangle;html=0;gradientColor=inherit;'),
+  n=>vertex(n).cell.setAttribute('style','shape=rectangle;html=0;gradientDirection=automatic;'),
   n=>vertex(n).cell.setAttribute('style','text;html=0;html=1;'),
   n=>vertex(n).cell.setAttribute('style','shape=image;image=data:image/svg+xml,%3Csvg%3E%3Ctext%3Ebad%3C/text%3E%3C/svg%3E;'),
   n=>{const e=vertex(n);e.object.setAttribute('label','<div style="content:evil">字</div>');e.cell.setAttribute('style','text;html=1;')},

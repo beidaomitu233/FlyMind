@@ -25,7 +25,7 @@ export function frameFlowchart(native:NativeDocument,theme:RenderingPreferences[
  const bottom=Math.max(y+heading.height+32,...body.map(b=>b.y+b.h))+margin
  setBox(title,{x:left+14,y,width:right-left-28})
  const colors=palette[theme]
- setStyle(title,{shape:'rectangle',rounded:1,arcSize:12,fillColor:colors.dark,gradientColor:colors.brand,gradientDirection:'east',
+ setStyle(title,{text:undefined,shape:'rectangle',rounded:1,arcSize:12,fillColor:colors.dark,gradientColor:colors.brand,gradientDirection:'east',
   strokeColor:'none',fontColor:'#ffffff',fontStyle:1,align:'left',verticalAlign:'middle',spacingLeft:18})
  for(const entry of cells){
   if(attr(entry.object,'fmRole')!=='edge-label')continue

@@ -10,6 +10,8 @@ import {TECHNOLOGY_ICONS} from '../../src/drawing/engine/drawio/technology-icons
 const shapes=new Set(['text','ellipse','rhombus','swimlane','group'])
 const geometryShapes=new Set(['rectangle','ellipse','rhombus','table','tableRow','partialRectangle','cylinder','image'])
 const properties=new Set(['shape','image','imageAspect','aspect','movable','resizeWidth','resizeHeight','rounded','fontFamily','fontSize','html','whiteSpace','fontStyle','fontColor','align','verticalAlign','labelPosition','verticalLabelPosition','spacing','spacingLeft','spacingRight','fillColor','strokeColor','strokeWidth','strokeOpacity','arcSize','collapsible','resizable','connectable','ignoreEdge','jettySize','labelWidth','labelBackgroundColor','startArrow','endArrow','startFill','endFill','dashed','dashPattern','exitX','exitY','exitPerimeter','entryX','entryY','entryPerimeter','edgeStyle','curved','bezier','noEdgeStyle','childLayout','startSize','container','recursiveResize','expand','fixedHeader','rowLines','columnLines','swimlaneFillColor','horizontal','swimlaneHead','swimlaneBody','dropTarget','top','left','bottom','right','overflow'])
+const canvasBooleans=new Set(['absoluteArcSize','pointerEvents','selectable'])
+for(const key of ['gradientColor','gradientDirection',...canvasBooleans])properties.add(key)
 const arrows=new Set(['none','block','classic','open','oval','diamond'])
 const repeatablePresentation=new Set(['fillColor','strokeColor','fontColor','align','verticalAlign','spacing','spacingLeft','spacingRight','strokeWidth','strokeOpacity','rounded','arcSize','collapsible'])
 const ranges=BROWSER_FONT_MANIFEST.files.map(file=>({file,ranges:file.unicodeRange.split(',').map(part=>{const [a,b]=part.slice(2).split('-').map(n=>parseInt(n,16));return [a,b??a] as const})}))
@@ -73,6 +75,9 @@ export function compactFontSubset(xml:string,native:NativeDocument):string[]|und
    seen.set(key,value)
    if(key==='html'){if(value!=='0'&&value!=='1')return;html=value}
    if(key==='shape'&&!geometryShapes.has(value))return
+   if(key==='gradientColor'&&!/^(?:#[0-9a-f]{6}|none)$/i.test(value))return
+   if(key==='gradientDirection'&&!['north','south','east','west'].includes(value))return
+   if(canvasBooleans.has(key)&&value!=='0'&&value!=='1')return
    if(key==='fontFamily'&&!(RUNTIME_FONT_ALIASES as readonly string[]).includes(value))return
    if(key==='whiteSpace'&&value!=='wrap')return
    if(key==='edgeStyle'&&value!=='orthogonalEdgeStyle')return
