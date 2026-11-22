@@ -46,11 +46,11 @@ export function isOuterReturn(n:NativeDocument,e:NativeCell,byId:Map<string,Rout
  }
  return horizontal?t.x+t.w<=s.x-1:t.y+t.h<=s.y-1
 }
-/** Only route-level constraints: all actual geometry remains solver-owned.
- * New channels are outside the complete native drawing, including containers,
- * notes and immutable old routes/labels. No business coordinates are added. */
+/** New channels clear the graph body and existing immutable routes. The
+ * title and canvas frame are fitted around the graph after routing. */
 export function planOuterReturns(n:NativeDocument,entries:NativeCell[],byId:Map<string,RouteBox>,horizontal:boolean,oldPoints:RoutePoint[],labelSize:(e:NativeCell)=>{w:number;h:number}):Map<string,OuterReturn>{
- const bounds=[...n.cells.values()].filter(e=>attr(e.cell,'vertex')==='1'&&attr(e.object,'fmControlled')!=='1'&&children(e.cell,'mxGeometry').length).map(e=>absoluteRouteBox(n,e))
+ const bounds=[...n.cells.values()].filter(e=>attr(e.cell,'vertex')==='1'&&attr(e.object,'fmControlled')!=='1'&&
+  !['title','flowchart-background'].includes(attr(e.object,'fmRole')??'')&&children(e.cell,'mxGeometry').length).map(e=>absoluteRouteBox(n,e))
  let boundary=Math.ceil(Math.max(0,...bounds.map(b=>horizontal?b.y+b.h:b.x+b.w),...oldPoints.map(p=>horizontal?p.y:p.x))),previousHalf=0
  const result=new Map<string,OuterReturn>()
  for(const e of entries){

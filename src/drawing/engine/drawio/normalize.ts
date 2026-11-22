@@ -68,7 +68,12 @@ export async function normalizeDrawioEdits(xml:string,input:DrawingProjectV3):Pr
     const missing=(['source','target'] as const).filter(key=>{const ref=attr(entry.cell,key);return !ref||!native.cells.has(ref)})
     if(missing.length){
       const deletedIncident=missing.every(key=>{const ref=attr(entry.cell,key),oldRef=previous?attr(previous.cell,key):undefined;return !!(ref&&removed.has(ref)||!ref&&oldRef&&removed.has(oldRef))})
-      if(deletedIncident)fail('NATIVE_DELETE_INCOMPLETE','原生Delete保留了关联悬空线；请原生撤销后使用Ctrl+Delete删除节点及关联线，草稿已保留')
+      if(deletedIncident&&previous){
+        if(attr(previous.object,'fmRole')==='parent-edge'&&target&&nodeByCell.has(target))nodeByCell.get(target)!.object.removeAttribute('fmParentId')
+        unlocked(native,entry);removeEntry(native,entry.id)
+        diagnostics.push({code:'DELETED_NODE_EDGE_REMOVED',message:'同步移除已删除节点的关联线',cellId:entry.id})
+        continue
+      }
       if(attr(entry.object,'fmType')==='edge'||source&&nodeByCell.has(source)||target&&nodeByCell.has(target))fail('DISCONNECTED_BUSINESS_EDGE','业务边断开或端点缺失，保留为待恢复草稿')
       if(source&&!native.cells.has(source)||target&&!native.cells.has(target))fail('BROKEN_REFERENCE','原生连线引用不存在')
       continue

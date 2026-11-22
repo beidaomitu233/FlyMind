@@ -201,10 +201,10 @@ export class NativeSaveSession {
     return running.then(()=>this.active(generation))
   }
   /** Explicit content action: caller must hold editor interaction and merge this exact record first. */
-  async adoptCommitted(record:NativeDrawingRecord,expectedRevision:number):Promise<void>{
+  async adoptCommitted(record:NativeDrawingRecord,expectedRevision:number,editorXML=record.document.rendering.engine.xml):Promise<void>{
     this.assertOpen();checkRecord(record,this.diagramId)
-    if(this.running||this.inflight||this.dirty||(this.baseRevision!==expectedRevision&&!(this.baseRevision===record.revision&&this.latestXML===record.document.rendering.engine.xml))||record.revision<expectedRevision)throw new NativeApiError('编辑期间状态已改变，不能采纳业务属性结果',409,'REVISION_CONFLICT',this.baseRevision)
-    this.baseRevision=record.revision;this.latestXML=record.document.rendering.engine.xml;this.acknowledgedXML=this.latestXML;this.latestSeq++;this.acknowledgedSeq=this.latestSeq;this.error=undefined;this.status='ready';this.touch();this.emit();await this.persist()
+    if(this.running||this.inflight||this.dirty||(this.baseRevision!==expectedRevision&&!(this.baseRevision===record.revision&&this.latestXML===this.acknowledgedXML))||record.revision<expectedRevision)throw new NativeApiError('编辑期间状态已改变，不能采纳业务属性结果',409,'REVISION_CONFLICT',this.baseRevision)
+    this.baseRevision=record.revision;this.latestXML=this.options.reconcileRecord?record.document.rendering.engine.xml:editorXML;this.acknowledgedXML=this.latestXML;this.latestSeq++;this.acknowledgedSeq=this.latestSeq;this.error=undefined;this.status='ready';this.touch();this.emit();await this.persist()
   }
   retry():Promise<void>{
     this.assertOpen();if(this.running)return this.receivingRemote?this.running.then(()=>this.retry()):this.running

@@ -42,7 +42,7 @@ export interface DrawioProjectionResult {
   diagnostics:ProjectionDiagnostic[]
 }
 /** Rendering endpoint only. Never accepted as DiagramContent/DiagramOperation. */
-export type DrawioRenderingChanges=Partial<RenderingConfig>&{relayout?:boolean}
+export type DrawioRenderingChanges=Partial<RenderingConfig>&{relayout?:boolean;reroute?:boolean}
 export interface DrawioConfigureResult {
  profile:RenderingProfile
  preferences:RenderingPreferences

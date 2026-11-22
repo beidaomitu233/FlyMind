@@ -10,18 +10,20 @@ import {palette}from'../../core/model'
 import {standardNodePresets}from'../../core/render-config'
 import {attr,children,element,serialize,fail}from'./xml'
 import {baseState,mainEntries,mainEntry,businessType,box,setBox,setStyle,styleValue,unlocked,assertNativeLocks}from'./state'
-import {absoluteRouteBox,routeNativeEdges}from'./routing'
+import {absoluteRouteBox,routeNativeEdges,refineSwimlaneRoutes}from'./routing'
 import {compileDrawio,projectDrawio}from'./index'
 import {FONT,styleShape}from'./template'
 import {controlledChildren,writeControlledNode,reanchorControlledEdge}from'./controlled'
 import {DRAWIO_VERSION,DRAWIO_ADAPTER_VERSION}from'../constants'
-export const CONFIGURE_FIELDS=['theme','orientation','nodeDefaults','edgeDefaults','positions','styles','edges','phases','texts','groups','cards','objects','ranks','relayout']as const
+import {frameFlowchart}from'./flowchart-canvas'
+export const CONFIGURE_FIELDS=['theme','orientation','nodeDefaults','edgeDefaults','positions','styles','edges','phases','texts','groups','cards','objects','ranks','relayout','reroute']as const
 const exact=(o:unknown,keys:readonly string[])=>{if(!o||typeof o!=='object'||Array.isArray(o)||Object.keys(o).some(k=>!keys.includes(k)))fail('UNSUPPORTED_RENDERING_OPTION','配置含未支持字段');return o as Record<string,any>}
 const number=(v:unknown,min:number,max:number)=>{if(typeof v!=='number'||!Number.isFinite(v)||v<min||v>max)fail('INVALID_RENDERING_OPTION','配置数值超限');return v}
 const color=(v:unknown)=>{if(typeof v!=='string'||!/^#[a-f0-9]{6}$/i.test(v))fail('INVALID_RENDERING_OPTION','颜色须为#RRGGBB');return v}
 export async function configureDrawio(input:DrawingProjectV3,raw:DrawioRenderingChanges):Promise<DrawioConfigureResult>{
  const changes=exact(raw,CONFIGURE_FIELDS),{base,content,native}=await baseState(input),original=(await baseState(input)).native
  if(changes.relayout!==undefined&&typeof changes.relayout!=='boolean')fail('INVALID_RENDERING_OPTION','relayout须为boolean')
+ if(changes.reroute!==undefined&&typeof changes.reroute!=='boolean')fail('INVALID_RENDERING_OPTION','reroute须为boolean')
  const preferences:RenderingPreferences={...base.rendering.preferences};for(const k of ['theme','orientation','nodeDefaults','edgeDefaults']as const)if(changes[k]!==undefined)(preferences as any)[k]=structuredClone(changes[k]);validateProfilePreferences(preferences,base.rendering.profile)
  if(preferences.orientation!==base.rendering.preferences.orientation&&!(preferences.orientation==='vertical'&&base.rendering.preferences.orientation===undefined)&&!changes.relayout)fail('RELAYOUT_REQUIRED','改变方向须明确relayout=true')
  const allowUnlock=prepareNativeLocks(native,content,changes.objects)
@@ -43,8 +45,14 @@ export async function configureDrawio(input:DrawingProjectV3,raw:DrawioRendering
   if(override){exact(override,['color','width','labelColor','labelFontSize','arrow','dashed','route','sourcePort','targetPort','points','labelPosition']);for(const[k,v]of Object.entries(override as Record<string,any>)){if(v===undefined)continue;if(['color','labelColor'].includes(k))s[k==='color'?'strokeColor':'fontColor']=color(v);else if(k==='width'||k==='labelFontSize')s[k==='width'?'strokeWidth':'fontSize']=number(v,k==='width'?1:10,k==='width'?8:48);else if(k==='arrow'){if(!['end','both','none'].includes(v))fail('INVALID_RENDERING_OPTION','未知箭头');s.startArrow=v==='both'?'block':'none';s.endArrow=v==='none'?'none':'block'}else if(k==='dashed'){if(typeof v!=='boolean')fail('INVALID_RENDERING_OPTION','dashed须为boolean');s.dashed=+v}else if(k==='route'){if(v!=='orthogonal')fail('UNSUPPORTED_RENDERING_OPTION','当前配置路线仅原生正交');reroute.add(e.id)}else if(k==='labelPosition'){exact(v,['x','y']);const g=children(e.cell,'mxGeometry')[0],old=children(g,'mxPoint').find(x=>attr(x,'as')==='offset');if(old)g.removeChild(old);g.appendChild(element(native.document,'mxPoint',{x:number(v.x,-50000,50000),y:number(v.y,-50000,50000),as:'offset'}))}else fail('UNSUPPORTED_RENDERING_OPTION','指定端口/折点尚未启用，不会静默忽略')}}if(Object.keys(s).length||override){unlocked(native,e);setStyle(e,s);for(const child of controlledChildren(native,e)){unlocked(native,child);setStyle(child,{...(override?.labelColor?{fontColor:override.labelColor}:{}),...(override?.labelFontSize?{fontSize:override.labelFontSize}:{})})}if(override?.labelPosition||override?.labelFontSize)reanchorControlledEdge(native,e)}}
  for(const id of Object.keys(changes.edges??{}))if(!content.edges.some(e=>e.id===id))fail('UNKNOWN_CONFIG_TARGET','配置边不存在')
  applyNativeDetails(native,content,changes,preferences.orientation==='horizontal')
- if(changes.relayout){if(changes.positions&&Object.keys(changes.positions).length)fail('AMBIGUOUS_RELAYOUT','显式位置覆盖不能与全局重新布局同请求');await relayoutSavedNative(native,content,preferences,base.rendering.profile);for(const e of native.cells.values())if(businessType(e)==='edge'&&(attr(e.object,'fmRole')??'main')==='main'||attr(e.object,'fmRole')==='parent-edge')reroute.add(e.id)}
+ if(changes.relayout){if(changes.positions&&Object.keys(changes.positions).length)fail('AMBIGUOUS_RELAYOUT','显式位置覆盖不能与全局重新布局同请求');await relayoutSavedNative(native,content,preferences,base.rendering.profile)}
+ if(changes.relayout||changes.reroute){for(const e of native.cells.values())if(businessType(e)==='edge'&&(attr(e.object,'fmRole')??'main')==='main'||attr(e.object,'fmRole')==='parent-edge')reroute.add(e.id)}
  for(const e of mainEntries(native).filter(e=>businessType(e)==='node'))if(JSON.stringify(before.get(e.id))!==JSON.stringify(absoluteRouteBox(native,e)))for(const edge of mainEntries(native).filter(x=>businessType(x)==='edge'&&[attr(x.cell,'source'),attr(x.cell,'target')].includes(e.id)))reroute.add(edge.id)
- await routeNativeEdges(native,[...reroute].map(id=>{const e=native.cells.get(id)!;unlocked(native,e);return e}));for(const id of reroute)reanchorControlledEdge(native,native.cells.get(id)!);finishNativeLocks(native,changes.objects);assertNativeLocks(native,original,allowUnlock);const xml=serialize(native.document),projection=await projectDrawio(xml);if(projection.contentHash!==base.rendering.engine.contentHash)fail('CONFIGURATION_CONTENT_CHANGED','渲染配置不得改变业务内容')
+ const targets=[...reroute].map(id=>{const e=native.cells.get(id)!;unlocked(native,e);return e})
+ await routeNativeEdges(native,targets)
+ if(content.kind==='swimlane'&&(changes.relayout||changes.reroute))await refineSwimlaneRoutes(native,targets)
+ for(const id of reroute)reanchorControlledEdge(native,native.cells.get(id)!)
+ if(content.kind==='flowchart'&&changes.relayout)frameFlowchart(native,preferences.theme)
+ finishNativeLocks(native,changes.objects);assertNativeLocks(native,original,allowUnlock);const xml=serialize(native.document),projection=await projectDrawio(xml);if(projection.contentHash!==base.rendering.engine.contentHash)fail('CONFIGURATION_CONTENT_CHANGED','渲染配置不得改变业务内容')
  return{profile:base.rendering.profile,preferences,engine:{name:'drawio',version:DRAWIO_VERSION,adapterVersion:DRAWIO_ADAPTER_VERSION,xml,contentHash:projection.contentHash},diagnostics:[]}
 }

@@ -96,15 +96,34 @@ export class NativeDiagramService {
   }
   private supportedAI(content:DiagramContent){if(!drawioCapabilities().supportedKinds.includes(content.kind))throw new StoreError('此原生类型尚未适配，请读取当前能力表',422,undefined,'NATIVE_KIND_UNSUPPORTED')}
   async rendering(id:string){const record=await this.get(id),e=record.document.rendering.engine,capability=drawioCapabilities().profiles.find(p=>p.kind===record.document.content.kind)!;return {record,rendering:{profile:record.document.rendering.profile,preferences:record.document.rendering.preferences,engine:{name:e.name,version:e.version,adapterVersion:e.adapterVersion,contentHash:e.contentHash}},capabilities:capability}}
+  private async layoutCandidate(base:NativeDiagramRecord,rendering:unknown){
+    if(!drawioCapabilities().profiles.find(p=>p.kind===base.document.content.kind)?.configureRendering)throw new StoreError('此图形不支持排版',422,undefined,'NATIVE_RENDERING_EDIT_UNSUPPORTED')
+    const {profile,preferences,engine}=await configureDrawio(base.document,rendering as Parameters<typeof configureDrawio>[1])
+    const candidate=await validateDrawingProject({...base.document,rendering:{profile,preferences,engine}})
+    if(canonicalContentJson(candidate.content)!==canonicalContentJson(base.document.content))throw new StoreError('排版改变了业务内容',400,undefined,'CONTENT_DIFF_MISMATCH')
+    return candidate
+  }
+  async previewRendering(id:string,input:unknown){
+    const value=exact(input,['rendering','expectedRevision'],['rendering','expectedRevision'])
+    const base=await this.get(id);this.expected(base,revision(value.expectedRevision))
+    return this.layoutCandidate(base,value.rendering)
+  }
+  async restoreRendering(id:string,input:unknown,expectedDataRootId?:string){
+    const value=exact(input,['sourceRevision','expectedRevision','requestId'],['sourceRevision','expectedRevision','requestId'])
+    const expected=revision(value.expectedRevision),source=revision(value.sourceRevision)
+    const m=mutation('configure-rendering',id,{...value,action:'restore-rendering'},expectedDataRootId)
+    const replay=await this.store.replayNative(m);if(replay)return replay
+    const base=await this.get(id);this.expected(base,expected)
+    const historical=await this.store.getNativeDrawingRevision(id,source)
+    if(isCanvasRecord(historical)||canonicalContentJson(historical.document.content)!==canonicalContentJson(base.document.content))throw new StoreError('业务内容已改变，不能用旧排版覆盖当前图形',409,expected,'LAYOUT_HISTORY_CHANGED')
+    return this.store.commitNative(id,expected,{...base.document,rendering:historical.document.rendering},m)
+  }
   async configureRendering(id:string,input:unknown,expectedDataRootId?:string){
     this.available();this.store.id(id)
     const value=exact(input,['rendering','expectedRevision','requestId'],['rendering','expectedRevision','requestId']),expected=revision(value.expectedRevision)
     const m=mutation('configure-rendering',id,value,expectedDataRootId),replay=await this.store.replayNative(m);if(replay)return replay
     const base=await this.get(id);this.expected(base,expected)
-    const capability=drawioCapabilities().profiles.find(p=>p.kind===base.document.content.kind)
-    if(!capability?.configureRendering)throw new StoreError('此profile尚未支持实际渲染配置修改',422,undefined,'NATIVE_RENDERING_EDIT_UNSUPPORTED')
-    const configured=await configureDrawio(base.document,value.rendering),candidate=await validateDrawingProject({...base.document,rendering:{profile:configured.profile,preferences:configured.preferences,engine:configured.engine}})
-    if(canonicalContentJson(candidate.content)!==canonicalContentJson(base.document.content))throw new StoreError('渲染配置改变了业务内容，未提交',400,undefined,'CONTENT_DIFF_MISMATCH')
+    const candidate=await this.layoutCandidate(base,value.rendering)
     return this.store.commitNative(id,expected,candidate,m)
   }
   async validateAI(input:unknown){this.available();if((input as any)?.schemaVersion!==1||typeof(input as any)?.id!=='string')throw new StoreError('content 必须提供 schemaVersion:1 和稳定 id');const content=validateContent(input);this.supportedAI(content);const quality=inspectDrawing(content);if(quality.passed)await compileDrawio(content);return {valid:quality.passed,quality,nodes:content.nodes.length,edges:content.edges.length}}

@@ -10,6 +10,6 @@ export function orientFreshSwimlane(n:NativeDocument){
   if(role==='header-row'||type==='phase'||role==='unphased-row')setStyle(e,{shape:'swimlane',childLayout:undefined,startSize:0,horizontal:1,swimlaneHead:0,swimlaneBody:0})
   if(type==='phase'&&role==='title'){const label=cellText(e);e.object.removeAttribute('fmTextLayout');setCellText(e,label);setStyle(e,{html:0,fontSize:24});setBox(e,{x:16,width:g.height,height:40})}
  }
- const title=[...n.cells.values()].find(e=>attr(e.object,'fmType')==='decoration'&&attr(e.object,'fmRole')==='title')!;title.object.setAttribute('fmOrientation','horizontal');setBox(title,{width:Math.max(400,b.height)})
+ const title=[...n.cells.values()].find(e=>attr(e.object,'fmType')==='decoration'&&attr(e.object,'fmRole')==='title')!;title.object.setAttribute('fmOrientation','horizontal')
  let x=b.x;for(const e of n.cells.values())if(businessType(e)==='node'&&attr(e.object,'fmKind')==='note'){setBox(e,{x,y:b.y+b.width+28});x+=box(e).width+24}
 }

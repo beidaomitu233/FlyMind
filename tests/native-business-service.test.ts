@@ -48,3 +48,24 @@ test('configure writes actual XML with unchanged content and uses independent id
   await assert.rejects(s.service.configureRendering(first.document.content.id,{expectedRevision:2,requestId:cap.kind+'-unsupported',rendering:{theme:'forest'}},s.identity),/UNSUPPORTED_RENDERING_OPTION/);assert.equal((await s.service.get(first.document.content.id)).revision,2)
  }}finally{await cleanup(s.root)}
 })
+
+test('layout preview is read-only and history restores exact settings with revision and content guards',async()=>{
+ const s=await workspace()
+ try{
+  const content=businessContent('swimlane','layout-history')
+  const first=await s.service.create({content,requestId:'layout-original'},s.identity)
+  const rendering={orientation:'horizontal',relayout:true},preview=await s.service.previewRendering(content.id,{rendering,expectedRevision:1})
+  assert.equal((await s.service.get(content.id)).revision,1)
+  const applied=await s.service.configureRendering(content.id,{rendering,expectedRevision:1,requestId:'layout-apply'},s.identity)
+  assert.deepEqual(applied.document.rendering,preview.rendering)
+  const request={sourceRevision:1,expectedRevision:2,requestId:'layout-undo'}
+  const undone=await s.service.restoreRendering(content.id,request,s.identity)
+  assert.deepEqual(undone.document.rendering,first.document.rendering)
+  assert.deepEqual(await s.service.restoreRendering(content.id,request,s.identity),undone)
+  const redone=await s.service.restoreRendering(content.id,{sourceRevision:2,expectedRevision:3,requestId:'layout-redo'},s.identity)
+  assert.deepEqual(redone.document.rendering,applied.document.rendering)
+  await assert.rejects(s.service.restoreRendering(content.id,{sourceRevision:1,expectedRevision:3,requestId:'layout-stale'},s.identity),(e:any)=>e.code==='REVISION_CONFLICT')
+  const changed=await s.service.patchContent(content.id,{expectedRevision:4,requestId:'layout-content-change',operations:[{op:'set_title',title:'更新后的业务标题'}]},s.identity)
+  await assert.rejects(s.service.restoreRendering(content.id,{sourceRevision:1,expectedRevision:changed.revision,requestId:'layout-old-content'},s.identity),(e:any)=>e.code==='LAYOUT_HISTORY_CHANGED')
+ }finally{await cleanup(s.root)}
+})

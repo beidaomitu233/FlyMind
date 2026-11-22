@@ -50,7 +50,9 @@ export class NativeClient implements NativeTransport {
   async workspace(){return this.request<NativeWorkspace>('/native/workspace')}
   async create(input:{content:unknown;requestId:string;profile?:unknown;preferences?:unknown;workspaceGroupId?:string|null;taskName?:string}){return this.request<NativeRecord>('/native/diagrams','POST',input)}
   async saveEditor(id:string,request:NativeSaveRequest){return this.request<NativeDrawingRecord>('/native/diagrams/'+encodeURIComponent(id)+'/editor-save','POST',request)}
-  async configureRendering(id:string,input:{rendering:{relayout:true;orientation?:'vertical'|'horizontal'};expectedRevision:number;requestId:string}){return this.request<NativeRecord>('/native/diagrams/'+encodeURIComponent(id)+'/rendering','POST',input)}
+  async configureRendering(id:string,input:{rendering:{relayout?:true;reroute?:true;orientation?:'vertical'|'horizontal'};expectedRevision:number;requestId:string}){return this.request<NativeRecord>('/native/diagrams/'+encodeURIComponent(id)+'/rendering','POST',input)}
+  async previewRendering(id:string,input:Omit<Parameters<NativeClient['configureRendering']>[1],'requestId'>){return this.request<NativeRecord['document']>('/native/diagrams/'+encodeURIComponent(id)+'/rendering/preview','POST',input)}
+  async restoreRendering(id:string,input:{sourceRevision:number;expectedRevision:number;requestId:string}){return this.request<NativeRecord>('/native/diagrams/'+encodeURIComponent(id)+'/rendering/restore','POST',input)}
   async createExport(id:string,input:{expectedRevision:number;requestId:string;options?:NativeExportOptions}){return this.request<NativeExportJob>('/native/diagrams/'+encodeURIComponent(id)+'/exports','POST',input)}
   async exportJob(id:string){return this.request<NativeExportJob>('/native/exports/'+encodeURIComponent(id))}
   async retryExport(id:string,input:{requestId:string}){return this.request<NativeExportJob>('/native/exports/'+encodeURIComponent(id)+'/retry','POST',input)}

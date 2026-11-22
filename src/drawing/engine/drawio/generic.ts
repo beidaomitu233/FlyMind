@@ -18,6 +18,7 @@ import {routeNativeEdges,assertNativeLayout} from './routing'
 import type {ElkNode} from 'elkjs/lib/elk-api'
 import {writeTechnologyIcon} from './technology'
 import {alignRankedLayout,compactLayoutCost} from './layout-policy'
+import {frameFlowchart} from './flowchart-canvas'
 
 interface Placed {node:DiagramNode;box:Box;parent?:string}
 interface Region {id:string;box:Box}
@@ -63,6 +64,7 @@ export async function compileGeneric(content:DiagramContent,options:DrawioCompil
  await routeNativeEdges(native,[...mainEntries(native).filter(e=>businessType(e)==='edge'),...[...native.cells.values()].filter(e=>attr(e.object,'fmRole')==='parent-edge')])
  if(content.kind==='technical')styleTechnicalDependencies(native,content)
  for(const edge of content.edges)if(edge.label!==undefined)writeControlledEdge(native,mainEntry(native,'edge',edge.id),edge.label)
+ if(content.kind==='flowchart')frameFlowchart(native,preferences.theme)
  assertNativeLayout(native,content.kind==='mindmap')
  return {name:'drawio',version:DRAWIO_VERSION,adapterVersion:DRAWIO_ADAPTER_VERSION,xml:serialize(native.document),contentHash:await contentHash(content)}
 }

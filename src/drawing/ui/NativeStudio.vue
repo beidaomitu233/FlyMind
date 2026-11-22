@@ -2,6 +2,7 @@
 import {computed,onMounted,onBeforeUnmount,ref,shallowRef,reactive,nextTick} from 'vue'
 import {onBeforeRouteLeave,useRoute,useRouter} from 'vue-router'
 import DrawioViewport from './DrawioViewport.vue'
+import DrawioHost from './DrawioHost.vue'
 import NativeImportDialog from './NativeImportDialog.vue'
 import NativeActivityDialog from './NativeActivityDialog.vue'
 import {NativeClient} from '../services/native-client'
@@ -108,8 +109,14 @@ const exportFormats=computed(()=>items.value.find(i=>i.id===currentId.value)?.mo
 const exportStatus=computed(()=>exportJob.value?`r${exportJob.value.revision}${snapshot.value&&exportJob.value.revision!==snapshot.value.baseRevision?' · 历史修订':''}${snapshot.value?.dirty?' · 不含未保存编辑':''} · ${({queued:'等待导出',running:'后台生成中',succeeded:'导出完成',failed:'导出失败'})[exportJob.value.status]}`:'')
 const layoutEnabled=ref(false),orientation=ref<'vertical'|'horizontal'>('vertical'),groupMenuOpen=ref(false)
 const layoutLoading=ref(false),layoutLoadingLabel=ref('正在自动排版…')
-const layoutConfirmation=shallowRef<{sessionKey:string;orientation?:'vertical'|'horizontal'}>()
-let pendingRendering:{id:string;rendering:{relayout:true;orientation?:'vertical'|'horizontal'};expectedRevision:number;requestId:string;record?:import('../services/native-types').NativeRecord}|undefined
+type LayoutRequest=Parameters<NativeClient['configureRendering']>[1]
+type LayoutCheckpoint={before:number;after:number;beforeXML:string;afterXML:string}
+const layoutConfirmation=shallowRef<{sessionKey:string;orientation?:'vertical'|'horizontal';preview?:{xml:string;input:LayoutRequest}}>()
+const layoutPreviewHost=ref<InstanceType<typeof DrawioHost>>()
+const layoutPreviewReady=ref(false)
+let pendingRendering:{id:string;input:LayoutRequest;record?:import('../services/native-types').NativeRecord;beforeXML:string}|undefined
+let layoutUndo:LayoutCheckpoint[]=[],layoutRedo:LayoutCheckpoint[]=[]
+let pendingLayoutRestore:{direction:'undo'|'redo';input:Parameters<NativeClient['restoreRendering']>[1];record?:import('../services/native-types').NativeRecord}|undefined
 async function updateOrientation(){if(!client||!session)return;const active=session;try{const record=await client.get(active.diagramId);if(active===session&&record.revision===active.snapshot().baseRevision&& !('mode' in record.document))orientation.value=record.document.rendering.preferences.orientation??'vertical'}catch(error){if(active===session)fail(error)}}
 function changeOrientation(event:Event){
   const select=event.target as HTMLSelectElement,next=select.value as 'vertical'|'horizontal'
@@ -117,23 +124,37 @@ function changeOrientation(event:Event){
   requestLayout(next)
 }
 function requestLayout(nextOrientation?:'vertical'|'horizontal'){
-  if(!session||!ready.value||busy.value||!layoutEnabled.value||layoutConfirmation.value)return
+  if(!session||!ready.value||busy.value||!layoutEnabled.value||layoutConfirmation.value||pendingLayoutRestore)return
   if(nextOrientation&&nextOrientation===orientation.value)return
   if(pendingRendering){void configureLayout();return}
-  layoutConfirmation.value={sessionKey:sessionKey.value,...(nextOrientation?{orientation:nextOrientation}:{})}
+  layoutPreviewReady.value=false;layoutConfirmation.value={sessionKey:sessionKey.value,...(nextOrientation?{orientation:nextOrientation}:{})}
+}
+async function previewLayout(reroute=false){
+  const request=layoutConfirmation.value
+  const active=session
+  if(!request||request.preview||!client||!active||busy.value||pendingContent||request.sessionKey!==sessionKey.value)return
+  busy.value=true;layoutLoading.value=true;layoutLoadingLabel.value='正在生成排版预览…';clearTimeout(timer)
+  try{
+    await saveTask;await capture(true);await active.flush()
+    if(active!==session||request!==layoutConfirmation.value)return
+    const input:LayoutRequest={rendering:reroute?{reroute:true}:{relayout:true,...(request.orientation?{orientation:request.orientation}:{})},expectedRevision:active.snapshot().baseRevision,requestId:crypto.randomUUID()}
+    const preview=await client.previewRendering(active.diagramId,{expectedRevision:input.expectedRevision,rendering:input.rendering})
+    if(active===session&&request===layoutConfirmation.value){layoutConfirmation.value={...request,preview:{xml:preview.rendering.engine.xml,input}};message.value=''}
+  }catch(error){if(active===session){layoutConfirmation.value=undefined;fail(error)}}finally{busy.value=false;layoutLoading.value=false}
 }
 async function confirmLayout(){
-  const request=layoutConfirmation.value
-  if(!request||busy.value)return
+  const request=layoutConfirmation.value,active=session
+  if(!request?.preview||!layoutPreviewReady.value||request.sessionKey!==sessionKey.value||!active||busy.value)return
+  if(active.snapshot().baseRevision!==request.preview.input.expectedRevision||active.snapshot().dirty){layoutConfirmation.value=undefined;fail(new Error('图形在预览后有新修改，请重新预览'));return}
+  pendingRendering={id:active.diagramId,input:request.preview.input,beforeXML:active.snapshot().latestXML}
   layoutConfirmation.value=undefined
-  if(request.sessionKey!==sessionKey.value){message.value='当前图形已改变，请重新选择排版操作。';return}
-  await configureLayout(request.orientation)
+  await configureLayout()
 }
-async function configureLayout(nextOrientation?:'vertical'|'horizontal'){
+async function configureLayout(){
   if(pendingContent){message.value='请先确认当前属性修改，再自动排版。';return}
-  if(!client||!session||!host.value||busy.value||!ready.value||!layoutEnabled.value)return
+  if(!client||!session||!host.value||busy.value||!ready.value||!layoutEnabled.value||!pendingRendering)return
   const active=session,bridge=host.value,key=sessionKey.value
-  const requestedOrientation=pendingRendering?.rendering.orientation??nextOrientation
+  const requestedOrientation=pendingRendering.input.rendering.orientation
   layoutLoadingLabel.value=requestedOrientation?`正在切换为${requestedOrientation==='horizontal'?'横向':'纵向'}排版…`:'正在自动排版…'
   busy.value=true;layoutLoading.value=true;clearTimeout(timer)
   const stillActive=()=>!viewDisposed&&!identitySuspended.value&&active===session&&key===sessionKey.value
@@ -141,30 +162,51 @@ async function configureLayout(nextOrientation?:'vertical'|'horizontal'){
     await paintViewport()
     if(!stillActive())return
     await saveTask
-    if(!pendingRendering){
-      await capture(true);await active.flush()
-      if(!stillActive())return
-      pendingRendering={id:active.diagramId,rendering:{relayout:true,...(nextOrientation?{orientation:nextOrientation}:{})},expectedRevision:active.snapshot().baseRevision,requestId:crypto.randomUUID()}
-    }
     const request=pendingRendering
     if(request.id!==active.diagramId)throw new Error('请先确认上一图形的排版结果')
-    request.record??=await client.configureRendering(request.id,{rendering:request.rendering,expectedRevision:request.expectedRevision,requestId:request.requestId})
+    request.record??=await client.configureRendering(request.id,request.input)
     if(!stillActive())return
     await bridge.mergeXML(request.record.document.rendering.engine.xml)
     if(!stillActive())return
-    await active.adoptCommitted(request.record,request.expectedRevision)
+    const afterXML=await bridge.captureXML()
+    await active.adoptCommitted(request.record,request.input.expectedRevision,afterXML)
     orientation.value=request.record.document.rendering.preferences.orientation??'vertical';propertyContent.value=request.record.document.content
     // The public load ACK precedes paint. Keep feedback over the retained frame
     // until the new native document has had two animation frames to render.
     await paintViewport()
     if(!stillActive())return
+    if(request.record.revision!==request.input.expectedRevision){layoutUndo.push({before:request.input.expectedRevision,after:request.record.revision,beforeXML:request.beforeXML,afterXML});layoutRedo=[]}
     pendingRendering=undefined;await refreshList();message.value=''
   }catch(error){if(stillActive())fail(error);if(error instanceof NativeApiError&&!error.uncertain&&!pendingRendering?.record)pendingRendering=undefined}
   finally{layoutLoading.value=false;busy.value=false}
 }
+async function restoreLayout(direction:'undo'|'redo'){
+  const stack=direction==='undo'?layoutUndo:layoutRedo,checkpoint=stack.at(-1),active=session,bridge=host.value
+  if(!client||!active||!bridge||!checkpoint)return false
+  if(pendingLayoutRestore&&pendingLayoutRestore.direction!==direction)return true
+  if(!pendingLayoutRestore){
+    const current=await bridge.captureXML(),expected=direction==='undo'?checkpoint.afterXML:checkpoint.beforeXML
+    if(!sameNativeState(current,expected))return false
+    if(active.snapshot().dirty){await active.edit(current);await active.flush()}
+    pendingLayoutRestore={direction,input:{sourceRevision:direction==='undo'?checkpoint.before:checkpoint.after,expectedRevision:active.snapshot().baseRevision,requestId:crypto.randomUUID()}}
+  }
+  const request=pendingLayoutRestore
+  try{
+    request.record??=await client.restoreRendering(active.diagramId,request.input)
+    if(active!==session||viewDisposed)return true
+    await bridge.mergeXML(request.record.document.rendering.engine.xml)
+    const xml=await bridge.captureXML()
+    await active.adoptCommitted(request.record,request.input.expectedRevision,xml)
+    if(direction==='undo')checkpoint.beforeXML=xml;else checkpoint.afterXML=xml
+    stack.pop();(direction==='undo'?layoutRedo:layoutUndo).push(checkpoint)
+    orientation.value=request.record.document.rendering.preferences.orientation??'vertical';propertyContent.value=request.record.document.content
+    pendingLayoutRestore=undefined;message.value='';await refreshList()
+  }catch(error){if(error instanceof NativeApiError&&!error.uncertain&&!request.record)pendingLayoutRestore=undefined;throw error}
+  return true
+}
 async function groupSelection(ungroup=false){
   groupMenuOpen.value=false
-  if(pendingRendering||pendingContent){message.value='请先确认当前内容或排版提交，再组合元素。';return}
+  if(pendingRendering||pendingLayoutRestore||pendingContent){message.value='请先确认当前内容或排版提交，再组合元素。';return}
   if(!session||!host.value||busy.value||!ready.value)return
   const active=session,key=sessionKey.value;busy.value=true
   try{const xml=await host.value.groupSelection(ungroup);if(active===session&&key===sessionKey.value){await active.edit(xml);await active.flush()}}catch(error){if(active===session)fail(error)}finally{busy.value=false}
@@ -222,10 +264,10 @@ async function refreshList(){if(client){const [files,groups,trash]=await Promise
 async function organize(path:string,method:string,input?:unknown){if(props.readOnly)return false;if(!client)return false;try{await client.organization(path,method,input);message.value='';await refreshList();return true}catch(error){fail(error);return false}}
 function updateDiagramQuery(id?:string){const query={...route.query};if(id)query.diagram=id;else delete query.diagram;void router.replace({query}).catch(fail)}
 async function nativeAction(action:'undo'|'redo'|'fit'){
- if(collaborationApplying.value||busy.value||props.readOnly)return
- const guarded=!!props.collaborationUserId&&action!=='fit'
+ if(collaborationApplying.value||busy.value||props.readOnly||pendingRendering||layoutConfirmation.value)return
+ const guarded=action!=='fit'
  if(guarded){collaborationApplying.value=true;clearTimeout(timer)}
- try{if(!host.value||!ready.value)throw new Error('编辑器尚未就绪');await host.value[action]();if(guarded){await capture();if(session?.snapshot().dirty)timer=setTimeout(()=>void save(),700)}}catch(error){if((error as {code?:string})?.code==='REMOTE_UNDO_RESTORE_FAILED')editorSafetyPaused.value=true;fail(error)}finally{if(guarded)collaborationApplying.value=false}
+ try{if(!host.value||!ready.value)throw new Error('编辑器尚未就绪');if(guarded){await saveTask;if(await restoreLayout(action))return}await host.value[action]();if(guarded){await capture();if(session?.snapshot().dirty)timer=setTimeout(()=>void save(),700)}}catch(error){if((error as {code?:string})?.code==='REMOTE_UNDO_RESTORE_FAILED')editorSafetyPaused.value=true;fail(error)}finally{if(guarded)collaborationApplying.value=false}
 }
 function openNew(group:string|null){if(props.readOnly)return;newGroupId.value=sidebarGroups.value.some(g=>g.id===group)?group:null;newTitle.value='新建'+kindLabels[createKind.value];newOpen.value=true}
 function selectCreateKind(kind:DiagramKind){if(newTitle.value==='新建'+kindLabels[createKind.value])newTitle.value='新建'+kindLabels[kind];createKind.value=kind}
@@ -246,7 +288,7 @@ async function openProperties(){
 }
 async function applyContent(operations:DiagramOperation[]){
   if(props.readOnly)return
-  if(pendingRendering){message.value='请先重试确认当前排版结果，再修改内容。';return}
+  if(pendingRendering||pendingLayoutRestore){message.value='请先重试确认当前排版结果，再修改内容。';return}
   if(!client||!session||!host.value||busy.value)return
   const active=session,bridge=host.value
   // Capture the submitted operation and its exact form text before ANY await.
@@ -332,20 +374,21 @@ function startCollaboration(){
     await new Promise<void>(resolve=>{const done=()=>{clearTimeout(wait);controller.signal.removeEventListener('abort',done);resolve()},wait=setTimeout(done,Math.min(8000,500*2**Math.min(retries++,4)));controller.signal.addEventListener('abort',done,{once:true})})
   }})().catch(fail)
 }
-function activate(next:NativeSaveSession,name:string){stopCollaboration();editorSafetyPaused.value=false;propertyContent.value=undefined;propertyId.value='';session=next;snapshot.value=next.snapshot();sessionKey.value=next.dataRootId+':'+next.sessionId;initialXML.value=snapshot.value.latestXML;title.value=name;ready.value=false;captureFailed.value=false;message.value='';clearTimeout(exportTimer);exportJob.value=undefined;pendingExport=undefined;updateDiagramQuery(next.diagramId)}
+function activate(next:NativeSaveSession,name:string){stopCollaboration();layoutUndo=[];layoutRedo=[];pendingLayoutRestore=undefined;editorSafetyPaused.value=false;propertyContent.value=undefined;propertyId.value='';session=next;snapshot.value=next.snapshot();sessionKey.value=next.dataRootId+':'+next.sessionId;initialXML.value=snapshot.value.latestXML;title.value=name;ready.value=false;captureFailed.value=false;message.value='';clearTimeout(exportTimer);exportJob.value=undefined;pendingExport=undefined;updateDiagramQuery(next.diagramId)}
 async function capture(commit=false,allowUnbackedDownload=false){if(props.readOnly)return;const active=session,key=sessionKey.value;if(active&&(!host.value||!ready.value))throw new NativeApiError('编辑器尚未就绪，尚不能确认当前原生模型',0,'EDITOR_NOT_READY');if(active&&host.value&&ready.value){let xml:string;try{xml=await (commit?host.value.commitAndCaptureXML():host.value.captureXML())}catch(error){if(active===session)captureFailed.value=true;throw error}if(active===session&&key===sessionKey.value){captureFailed.value=false;try{await active.edit(xml)}catch(error){if(!allowUnbackedDownload||!(error instanceof NativeDraftError)||active.snapshot().latestXML!==xml)throw error;fail(error)}}}}
 function save(retry=false):Promise<void>{
-  if(busy.value)return Promise.resolve()
+  if(busy.value||pendingRendering||pendingLayoutRestore)return Promise.resolve()
   if(saveTask)return saveTask
   const active=session;if(!active||identitySuspended.value||collaborationApplying.value)return Promise.resolve()
   clearTimeout(timer)
-  if(props.collaborationUserId&&!retry&&host.value?.isInteracting()){timer=setTimeout(()=>void save(),300);return Promise.resolve()}
-  const task=(async()=>{try{await capture();if(active!==session||identitySuspended.value||busy.value)return;if(retry)await active.retry();else await active.flush();await applyPendingRemote()}catch(error){if(active===session)fail(error)}})()
+  if(!retry&&host.value?.isInteracting()){timer=setTimeout(()=>void save(),300);return Promise.resolve()}
+  const task=(async()=>{try{await capture(retry);if(active!==session||identitySuspended.value||busy.value)return;if(retry)await active.retry();else await active.flush();if(active.snapshot().status==='ready')message.value='';await applyPendingRemote()}catch(error){if(active===session)fail(error)}})()
   const tracked=task.finally(()=>{if(saveTask===tracked)saveTask=undefined});saveTask=tracked;return tracked
 }
 async function validateLeave(preserveOnly=false){
   if(props.readOnly)return true
   if(pendingRendering){message.value='排版结果尚待确认，请先重试同一排版请求。';return false}
+  if(pendingLayoutRestore){message.value='排版撤回或重做还在确认，请重试该操作。';return false}
   if(pendingContent){message.value='属性修改结果尚待确认，请先重试同一属性修改。';return false}
   if(deletingBranch.value){message.value='正在处理原生分支删除，请完成后再切换图形。';return false}
   if(!session)return true
@@ -450,7 +493,7 @@ async function create(){
   }catch(error){fail(error)}finally{if(!ready.value||!session||viewportLoading.value)rollbackTarget();busy.value=false}
 }
 function xml(event:{sessionKey:string;xml:string;reason:'save'|'autosave'}){
-  if(props.readOnly||identitySuspended.value||collaborationApplying.value||event.sessionKey!==sessionKey.value||!session||busy.value)return
+  if(props.readOnly||identitySuspended.value||collaborationApplying.value||event.sessionKey!==sessionKey.value||!session||busy.value||pendingRendering||pendingLayoutRestore)return
   const active=session;clearTimeout(timer)
   void active.edit(event.xml).then(()=>{if(active!==session)return;if(event.reason==='save')void save();else timer=setTimeout(()=>void save(),700)}).catch(error=>{if(active===session)fail(error)})
 }
@@ -496,7 +539,7 @@ async function exportCurrent(){
   try{await capture(true);await active.flush();const saved=active.snapshot();if(active!==session||saved.dirty||!saved.backedUp||saved.status!=='ready')throw new NativeApiError('当前编辑尚未保存成功，请先保留恢复数据',409,'EXPORT_SAVE_REQUIRED');pendingExport={sessionKey:sessionKey.value,diagramId:active.diagramId,input:{expectedRevision:saved.baseRevision,requestId:crypto.randomUUID()}};await submitExport()}catch(error){fail(error)}finally{busy.value=false}
 }
 async function retryExport(){if(!exportJob.value||exportJob.value.status!=='failed'||pendingExport)return;pendingExport={sessionKey:sessionKey.value,sourceJobId:exportJob.value.id,input:{requestId:crypto.randomUUID()}};await submitExport()}
-const beforeUnload=(event:BeforeUnloadEvent)=>{if(pendingRendering||pendingContent||importPending.value||mappingOpen.value||snapshot.value&&(snapshot.value.dirty||!snapshot.value.backedUp||captureFailed.value||host.value?.hasUncommittedText())){event.preventDefault();event.returnValue=''}}
+const beforeUnload=(event:BeforeUnloadEvent)=>{if(pendingRendering||pendingLayoutRestore||pendingContent||importPending.value||mappingOpen.value||snapshot.value&&(snapshot.value.dirty||!snapshot.value.backedUp||captureFailed.value||host.value?.hasUncommittedText())){event.preventDefault();event.returnValue=''}}
 onMounted(async()=>{
   viewportLoading.value=true
   window.addEventListener('beforeunload',beforeUnload)
@@ -532,7 +575,7 @@ onBeforeUnmount(()=>{stopCollaboration();viewDisposed=true;transitionGeneration+
     </header>
     <div v-if="exportJob&&(exportJob.status==='running'||exportJob.status==='queued'||exportJob.status==='failed')||pendingExport" class="studio-storage-error">{{exportStatus}} {{exportJob?.error?.message}}<button v-if="exportJob?.status==='failed'" @click="retryExport">重试导出</button><button v-if="pendingExport" @click="submitExport">重试提交</button></div>
     <div v-if="snapshot&&!['ready','dirty','saving'].includes(snapshot.status)" class="studio-storage-error"><span>{{status}}</span><button @click="save(true)">重试保存</button><button @click="downloadCurrent">下载恢复数据</button><button @click="reloadRemote">载入最新</button></div>
-    <div v-if="message" class="studio-storage-error" role="alert">{{message}}<button v-if="pendingContent" @click="applyContent([])">重试同一属性修改</button><button v-if="pendingRendering" @click="configureLayout()">重试同一排版</button><button @click="message=''" aria-label="关闭提示">×</button></div>
+    <div v-if="message" class="studio-storage-error" role="alert">{{message}}<button v-if="pendingContent" @click="applyContent([])">重试同一属性修改</button><button v-if="pendingRendering" @click="configureLayout()">重试同一排版</button><button v-if="pendingLayoutRestore" @click="nativeAction(pendingLayoutRestore.direction)">重试{{pendingLayoutRestore.direction==='undo'?'撤销':'重做'}}排版</button><button @click="message=''" aria-label="关闭提示">×</button></div>
 
     <section v-if="mappingOpen" class="native-mapping-review" role="dialog" aria-modal="true" aria-label="业务属性映射">
       <h2>业务属性映射</h2><p>逐项设置业务身份与归属；其余元素须明确标为装饰。验证通过后新增修订，原画布保留在历史中。</p><p v-if="!mappingEnabled">当前映射能力尚未启用，可查看或下载属性方案，不会转换。</p>
@@ -546,7 +589,24 @@ onBeforeUnmount(()=>{stopCollaboration();viewDisposed=true;transitionGeneration+
       <section class="native-editor native-studio-canvas" :inert="(busy&&!layoutLoading)||mappingOpen||(props.readOnly&&!!sessionKey)||editorSafetyPaused"><DrawioViewport ref="host" :warmup-key="enabled&&!viewportLoading?rootId:undefined" :appearance="appearance" :loading="viewportLoading" :layout-loading="layoutLoading" :layout-loading-label="layoutLoadingLabel" :collaboration="Boolean(props.collaborationUserId)" :session-key="sessionKey" :initial-x-m-l="initialXML" :title="title" @ready="hostReady" @history-requested="nativeAction" @xml="xml" @save-requested="requested" @error="hostError"><FlyMindWelcome :read-only="props.readOnly" :disabled="!enabled||viewportLoading||busy" @create="openNew(null)" @connect="openAgentConnect" @team="teamEntry()" /></DrawioViewport></section>
     </div><aside v-if="inspectorOpen" class="studio-inspector"><div class="studio-inspector-heading"><strong>节点属性</strong><button class="studio-icon" @click="inspectorOpen=false"><Icon name="close" :size="15"/></button></div><div class="studio-inspector-content" :inert="props.readOnly"><label v-if="!viewportLoading&&currentId" class="studio-field">图形所属分组<select aria-label="图形所属分组" :value="sidebar.assignments[currentId]||''" :disabled="busy" @change="sidebar.moveToWorkspaceGroup(currentId,($event.target as HTMLSelectElement).value||null)"><option value="">未分组</option><option v-for="group in sidebar.workspaceGroups" :key="group.id" :value="group.id">{{group.name}}</option></select></label><fieldset v-if="propertyContent" class="studio-inspector-fields" :disabled="busy" :style="{visibility:viewportLoading?'hidden':undefined}"><label class="studio-field">节点<select v-model="propertyId"><option value="">选择节点</option><option v-for="node in propertyContent.nodes" :key="node.id" :value="node.id">{{node.label||node.id}}</option></select></label><template v-if="propertyNode"><label class="studio-field">文字<textarea :key="propertyNode.id" :value="propertyText('label')" @input="inputProperty('label',$event)" rows="3" @change="updateProperty('label',($event.target as HTMLTextAreaElement).value)"/></label><label class="studio-field">类型<select :value="propertyNode.kind" @change="updateProperty('kind',($event.target as HTMLSelectElement).value)"><option v-for="kind in ['architecture','technical'].includes(propertyContent.kind)?['module','note']:propertyContent.kind==='mindmap'?['topic','note']:propertyContent.kind==='dataflow'?['card','note']:['task','decision','start','end','note']" :key="kind" :value="kind">{{kind}}</option></select></label><template v-if="propertyContent.kind==='swimlane'"><label class="studio-field">所属泳道<select :value="propertyNode.laneId" @change="updateProperty('laneId',($event.target as HTMLSelectElement).value)"><option v-for="lane in propertyContent.lanes" :key="lane.id" :value="lane.id">{{lane.label}}</option></select></label><label class="studio-field">阶段<select :value="propertyNode.phaseId" @change="updateProperty('phaseId',($event.target as HTMLSelectElement).value)"><option v-for="phase in propertyContent.phases" :key="phase.id" :value="phase.id">{{phase.label}}</option></select></label></template><label v-if="['architecture','technical'].includes(propertyContent.kind)" class="studio-field">所属分组<select :value="propertyNode.groupId" @change="updateProperty('groupId',($event.target as HTMLSelectElement).value||null)"><option v-if="propertyContent.kind==='technical'" value="">不分组</option><option v-for="group in propertyContent.groups" :key="group.id" :value="group.id">{{group.label}}</option></select></label><label v-if="propertyContent.kind==='mindmap'&&propertyNode.parentId" class="studio-field">父主题<select :value="propertyNode.parentId" @change="updateProperty('parentId',($event.target as HTMLSelectElement).value)"><option v-for="node in propertyContent.nodes.filter(n=>n.id!==propertyId)" :key="node.id" :value="node.id">{{node.label}}</option></select></label><label v-if="propertyContent.kind==='architecture'" class="studio-field">模块条目<textarea :value="propertyText('items')" @input="inputProperty('items',$event)" rows="5" @change="updateProperty('items',($event.target as HTMLTextAreaElement).value.split('\n').filter(s=>s.trim()))"/></label><label v-if="propertyContent.kind==='architecture'" class="studio-field">标记<input :value="propertyText('badge')" @input="inputProperty('badge',$event)" @change="updateProperty('badge',($event.target as HTMLInputElement).value)"/></label><label v-if="propertyContent.kind==='technical'" class="studio-field">技术标识<input :value="propertyText('technology')" @input="inputProperty('technology',$event)" @change="updateProperty('technology',($event.target as HTMLInputElement).value.trim().toLowerCase()||null)" placeholder="例如 nginx、docker、mysql"/></label><label class="studio-field">说明<textarea :value="propertyText('description')" @input="inputProperty('description',$event)" @change="updateProperty('description',($event.target as HTMLTextAreaElement).value)"/></label></template><button class="studio-secondary" @click="addNode"><Icon name="plus" :size="15"/>新增{{propertyContent.kind==='mindmap'?'子主题':'节点'}}</button><button v-if="pendingContent" class="studio-secondary" @click="applyContent([])">重试同一属性修改</button></fieldset><p v-else class="studio-property-empty">选择图形元素后查看属性。<button class="studio-text-btn" :disabled="busy||viewportLoading||!ready||!displayKind" @click="openProperties">读取属性</button></p></div></aside></div>
     </main>
-    <div v-if="layoutConfirmation" class="studio-overlay" @click.self="layoutConfirmation=undefined"><section class="studio-dialog studio-group-dialog" role="dialog" aria-modal="true" aria-label="确认自动排版"><div class="studio-dialog-heading"><h2>自动排版</h2><button class="studio-icon" aria-label="关闭排版确认" @click="layoutConfirmation=undefined"><Icon name="close"/></button></div><p>自动排版会调整人工位置和连线折点，保留业务内容与配色。</p><div class="studio-dialog-actions"><button class="studio-secondary" @click="layoutConfirmation=undefined">取消</button><button class="studio-primary" :disabled="busy" @click="confirmLayout">确认排版</button></div></section></div>
+    <div v-if="layoutConfirmation" class="studio-overlay" @click.self="layoutConfirmation=undefined">
+      <section class="studio-dialog studio-group-dialog" :class="{'studio-layout-preview-dialog':layoutConfirmation.preview}" role="dialog" aria-modal="true" aria-label="自动排版" @keydown.esc="layoutConfirmation=undefined">
+        <div class="studio-dialog-heading"><h2>{{ layoutConfirmation.preview?'排版预览':'自动排版' }}</h2><button class="studio-icon" aria-label="关闭排版" @click="layoutConfirmation=undefined"><Icon name="close"/></button></div>
+        <div v-if="layoutConfirmation.preview" class="studio-layout-preview-canvas" inert>
+          <DrawioHost ref="layoutPreviewHost" :session-key="layoutConfirmation.sessionKey+':layout-preview'" :initial-x-m-l="layoutConfirmation.preview.xml" :appearance="appearance" @ready="layoutPreviewReady=true;layoutPreviewHost?.fit()" @error="layoutConfirmation=undefined;fail(new Error('排版预览无法加载，原图仍可继续编辑'))"/>
+        </div>
+        <p v-else-if="busy" role="status">正在生成预览…</p>
+        <p v-else>仅整理连线会保留节点位置。整图排版会重新安排节点和连线。</p>
+        <div class="studio-dialog-actions">
+          <button class="studio-secondary" @click="layoutConfirmation=undefined">取消</button>
+          <template v-if="!layoutConfirmation.preview">
+            <button v-if="!layoutConfirmation.orientation&&(currentKind==='swimlane'||currentKind==='flowchart')" class="studio-primary" :disabled="busy" @click="previewLayout(true)">预览仅整理连线</button>
+            <button class="studio-secondary" :disabled="busy" @click="previewLayout()">预览整图排版</button>
+          </template>
+          <button v-else class="studio-primary" :disabled="busy||!layoutPreviewReady" @click="confirmLayout">应用排版</button>
+        </div>
+      </section>
+    </div>
     <div v-if="newOpen" class="studio-overlay" @click.self="newOpen=false"><form class="studio-dialog" role="dialog" aria-modal="true" aria-label="新建图形" @submit.prevent="createNamed"><div class="studio-dialog-heading"><h2>新建图形</h2><button type="button" class="studio-icon" @click="newOpen=false" aria-label="关闭新建图形"><Icon name="close"/></button></div><label class="studio-field">图形名称<input v-model="newTitle" maxlength="160" required aria-label="新图名称" autofocus @keydown.esc.prevent="newOpen=false"/></label><div class="studio-type-grid" role="group" aria-label="图形类型"><button v-for="kind in supportedKinds" :key="kind" type="button" :aria-label="kindLabels[kind]" :aria-pressed="createKind===kind" :disabled="busy" @click="selectCreateKind(kind)"><div aria-hidden="true" v-html="thumbnail(kind)"/><strong>{{kindLabels[kind]}}</strong></button></div><label class="studio-field">分组<select v-model="newGroupId" aria-label="新图分组"><option :value="null">不分组</option><option v-for="group in sidebarGroups" :key="group.id" :value="group.id">{{group.name}}</option></select></label><label class="studio-checkbox"><input v-model="useExample" type="checkbox"/>使用示例数据</label><div class="studio-dialog-actions"><button type="button" class="studio-secondary" @click="newOpen=false">取消</button><button type="submit" class="studio-primary" :disabled="busy||!newTitle.trim()">创建图形</button></div></form></div>
     <div v-if="recoveriesOpen" class="studio-overlay" @click.self="recoveriesOpen=false"><section class="studio-dialog studio-group-dialog"><div class="studio-dialog-heading"><h2>待恢复内容</h2><button class="studio-icon" @click="recoveriesOpen=false"><Icon name="close"/></button></div><article v-for="draft in drafts" :key="JSON.stringify(draftKey(draft))" class="studio-group-row"><span>{{items.find(i=>i.id===draft.diagramId)?.title||draft.diagramId}} · r{{draft.baseRevision}}</span><button :disabled="draft.dataRootId!==rootId||busy" @click="restore(draft);recoveriesOpen=false">恢复</button><button @click="download(recoveryDownload(draft))">下载</button><button @click="remove(draft)">移除</button></article><p v-if="!drafts.length">暂无待恢复内容</p></section></div>
     <NativeActivityDialog v-if="client" ref="activityDialog" :client="client" :diagrams="items" />

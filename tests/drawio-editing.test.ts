@@ -44,9 +44,9 @@ test('native reparent updates explicit role/phase attributes without guessing ge
  await assert.rejects(()=>projectDrawio(xml,b.content),/OWNERSHIP_MISMATCH/)
  const result=await normalizeDrawioEdits(xml,b);assert.equal(result.content.nodes.find(n=>n.id==='n02')!.laneId,'r04');assert.equal(result.content.nodes.find(n=>n.id==='n02')!.phaseId,'p03')
 })
-test('native node deletion requires native removal of associated edges; disconnected surviving edges remain an error draft',async()=>{
+test('native node deletion removes associated edges; disconnected surviving edges remain an error draft',async()=>{
  const b=await base(),xml=edit(b.rendering.engine.xml,n=>{const e=mainEntry(n,'node','n16');removeEntry(n,e.id)})
- await assert.rejects(()=>normalizeDrawioEdits(xml,b),/NATIVE_DELETE_INCOMPLETE/);const complete=edit(b.rendering.engine.xml,n=>{for(const e of [...n.cells.values()])if(attr(e.cell,'edge')==='1'&&['fm:node:n16'].some(id=>attr(e.cell,'source')===id||attr(e.cell,'target')===id))removeEntry(n,e.id);removeEntry(n,mainEntry(n,'node','n16').id)});const result=await normalizeDrawioEdits(complete,b);assert.equal(result.content.nodes.length,22);assert.ok(!result.content.edges.some(e=>['e03','e04'].includes(e.id)));assert.ok(result.content.edges.some(e=>e.id==='e01'))
+ const result=await normalizeDrawioEdits(xml,b);assert.equal(result.content.nodes.length,22);assert.ok(!result.content.edges.some(e=>['e03','e04'].includes(e.id)));assert.ok(result.content.edges.some(e=>e.id==='e01'))
  await assert.rejects(()=>normalizeDrawioEdits(edit(b.rendering.engine.xml,n=>mainEntry(n,'edge','e01').cell.removeAttribute('target')),b),/DISCONNECTED_BUSINESS_EDGE/)
  await assert.rejects(()=>normalizeDrawioEdits(edit(b.rendering.engine.xml,n=>mainEntry(n,'node','n02').cell.setAttribute('parent','1')),b),/UNASSIGNED_NODE/)
 })
@@ -102,7 +102,7 @@ test('container add/reorder/remove uses the native table and preserves unknown d
  const final=parseNative(last.xml),edge=mainEntry(final,'edge','ab')
  const issues=inspectNativeLayout(final).filter(issue=>['ROUTE_THROUGH_SHAPE','LABEL_OVERLAP_SHAPE','LABEL_OVERLAP_LABEL','ROUTE_THROUGH_LABEL','LABEL_TOO_FAR_FROM_EDGE'].includes(issue.code)&&issue.cellIds.includes(edge.id));assert.deepEqual(issues,[],'ordinary container editing must retain the original collision/near-line gates')
 })
-test('PBS container reorder now uses safe outer returns while preserving source and manual decoration',async()=>{
+test('PBS container reorder preserves source and manual decoration',async()=>{
  const b=await base();assert.equal(b.content.nodes.length,23);assert.equal(b.content.edges.length,26)
  const a=await patchDrawio(b,[{op:'add_container',collection:'lanes',item:{id:'review',label:'复核人'},index:1},{op:'add_container',collection:'phases',item:{id:'review-phase',label:'复核阶段'},index:2},{op:'add_node',node:{id:'review-node',label:'独立复核',kind:'task',laneId:'review',phaseId:'review-phase'}}]),project=await createDrawingProject((await projectDrawio(a.xml)).content,a,{createdAt:1,updatedAt:2})
  // The pure compiler receives the document, not permission to advance the

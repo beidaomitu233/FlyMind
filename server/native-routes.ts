@@ -12,7 +12,8 @@ import type {CloudReleaseManifest} from './cloud/mcp-compat'
 export function nativeError(error:unknown){
   const e=error as {message?:string;status?:number;code?:string;currentRevision?:number;quality?:unknown}
   const code=e.code||e.message?.match(/^([A-Z][A-Z0-9_]+):/)?.[1]||'VALIDATION_FAILED'
-  return {status:e.status&&e.status>=400&&e.status<=599?e.status:400,body:{error:e.message||'原生文档操作失败',code,...(e.currentRevision!==undefined?{currentRevision:e.currentRevision}:{}),...(e.quality?{quality:e.quality}:{})}}
+  const temporary=code.startsWith('HEAVY_WORK_')&&!['HEAVY_WORK_INVALID','HEAVY_WORK_INPUT_LIMIT'].includes(code)
+  return {status:e.status&&e.status>=400&&e.status<=599?e.status:temporary?503:400,body:{error:e.message||'原生文档操作失败',code,...(e.currentRevision!==undefined?{currentRevision:e.currentRevision}:{}),...(e.quality?{quality:e.quality}:{})}}
 }
 export function nativeRouter(service:NativeDiagramService,exports?:NativeExportService,options:{release?:CloudReleaseManifest;assertExportAdmission?:()=>void}={}){
   const router=Router()
@@ -29,6 +30,8 @@ export function nativeRouter(service:NativeDiagramService,exports?:NativeExportS
   router.get('/diagrams/:id/import-source',async(req,res)=>{const source=await imports.source(req.params.id);res.set('Cache-Control','no-store');res.attachment(source.source.format.startsWith('drawio-')?'source.drawio':'source.json');res.type(source.source.format.startsWith('drawio-')?'application/xml':'application/json');res.send(source.buffer)})
   router.get('/diagrams/:id/rendering',async(req,res)=>res.json(await service.rendering(req.params.id)))
   router.post('/diagrams/:id/rendering',async(req,res)=>res.json(await service.configureRendering(req.params.id,req.body,req.get('X-FlyMind-DataRoot-Id'))))
+  router.post('/diagrams/:id/rendering/preview',async(req,res)=>res.json(await service.previewRendering(req.params.id,req.body)))
+  router.post('/diagrams/:id/rendering/restore',async(req,res)=>res.json(await service.restoreRendering(req.params.id,req.body,req.get('X-FlyMind-DataRoot-Id'))))
   router.get('/workspace',async(_req,res)=>{res.set('Cache-Control','no-store');res.json(await service.workspace())})
   router.get('/activity',async(req,res)=>{
     const allowed=['diagramId','groupId','actorUserId','channel','action','limit','cursor']

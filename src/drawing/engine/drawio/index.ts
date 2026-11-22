@@ -49,32 +49,80 @@ export async function compileForRelayout(input:DiagramContent,options:DrawioComp
   file.appendChild(diagram);diagram.appendChild(model);model.appendChild(root)
   root.appendChild(element(doc,'mxCell',{id:'0'}));root.appendChild(element(doc,'mxCell',{id:'1',parent:'0'}))
   const sizes=new Map(content.nodes.filter(n=>n.kind!=='note').map(n=>{const size=hints.nodes?.[n.id]?{...hints.nodes[n.id]}:dimensions(n,options);if(needsControlledNode(n))size.height=controlledNodeMetrics(n,size.width,size.font,size.shape,size.height).height;if(options.preferences?.orientation==='horizontal')[size.width,size.height]=[size.height,size.width];return [n.id,size]}))
-  const laneWidths=content.lanes.map(l=>{const labelChannel=Math.max(100,...content.edges.filter(e=>{const s=content.nodes.find(n=>n.id===e.source),t=content.nodes.find(n=>n.id===e.target);return s?.laneId!==t?.laneId&&(s?.laneId===l.id||t?.laneId===l.id)}).map(e=>Math.min(180,Math.ceil(textUnits(e.label??'')*13)+8)+32));return Math.max(360,...content.nodes.filter(n=>n.kind!=='note'&&n.laneId===l.id).map(n=>sizes.get(n.id)!.width+labelChannel),Math.ceil(textUnits(l.label)*18+36))})
-  const left=160,totalWidth=left+laneWidths.reduce((a,b)=>a+b,0),header=64,padding=54,gap=options.preferences?.orientation==='horizontal'?144:88
-  const titleLines=content.title.split('\n').reduce((n,line)=>n+Math.max(1,Math.ceil(textUnits(line)*24/(totalWidth-24))),0),titleHeight=Math.max(48,titleLines*36+16),tableTop=24+titleHeight+24
+  const left=128,header=64,padding=32,gap=64
   const phaseList=content.phases.length?content.phases:[{id:'',label:''}]
   const absoluteBoxes=new Map<string,{x:number;y:number;width:number;height:number}>()
   const nativePhases=phaseList.map(phase=>{
     const nodes=content.nodes.filter(n=>n.kind!=='note'&&(n.phaseId||'')===phase.id)
-    const ranks=swimlaneRanks({...content,presentation:defaultRendering('swimlane'),updatedAt:0},nodes)
+    const ranks=swimlaneRanks({...content,presentation:{...defaultRendering('swimlane'),ranks:hints.ranks??{}},updatedAt:0},nodes,true)
     const rankHeights:number[]=[]
-    for(const n of nodes){const rank=hints.ranks?.[n.id]??ranks.get(n.id)!;ranks.set(n.id,rank);rankHeights[rank]=Math.max(rankHeights[rank]??0,sizes.get(n.id)!.height)}
+    for(const n of nodes){const rank=ranks.get(n.id)!;rankHeights[rank]=Math.max(rankHeights[rank]??0,sizes.get(n.id)!.height)}
     let height=padding;const yByRank:number[]=[]
     for(let rank=0;rank<rankHeights.length;rank++){yByRank[rank]=height;height+=(rankHeights[rank]||64)+gap}
-    height=Math.max(200,height-gap+padding,[...phase.label].length*32.8+32,hints.phaseSizes?.[phase.id]??0)
-    return {phase,nodes,ranks,height,yByRank}
+    height=Math.max(128,height-gap+padding,[...phase.label].length*32.8+32,hints.phaseSizes?.[phase.id]??0)
+    const rows=new Map<string,DiagramNode[]>()
+    for(const node of nodes){
+      const key=JSON.stringify([node.laneId,ranks.get(node.id)])
+      const row=rows.get(key)??[]
+      row.push(node)
+      rows.set(key,row)
+    }
+    return {phase,nodes,ranks,height,yByRank,rankHeights,rows}
   })
+  const rowWidth=(row:DiagramNode[])=>row.reduce((sum,n)=>sum+sizes.get(n.id)!.width,0)+gap*(row.length-1)
+  const laneWidths=content.lanes.map(lane=>{
+    const widths=nativePhases.flatMap(phase=>[...phase.rows.values()].filter(row=>row[0].laneId===lane.id).map(rowWidth))
+    const labels=content.edges.filter(edge=>edge.label&&content.nodes.some(n=>n.laneId===lane.id&&(n.id===edge.source||n.id===edge.target)))
+    const gutter=Math.max(2*padding,...labels.map(edge=>Math.min(220,Math.ceil(textUnits(edge.label!)*13)+48)))
+    return Math.max(192,Math.ceil(textUnits(lane.label)*18+32),...widths.map(width=>width+gutter))
+  })
+  // Place simultaneous steps towards their handoff partners. A serial step
+  // following a split stays on its branch's axis until another branch joins.
+  const laneIndex=new Map(content.lanes.map((lane,i)=>[lane.id,i]))
+  const nodeIndex=new Map(content.nodes.map(n=>[n.id,n]))
+  const axis=new Map(content.nodes.map(n=>[n.id,laneIndex.get(n.laneId!)??0]))
+  const neighbours=new Map(content.nodes.map(n=>[n.id,[] as string[]]))
+  for(const edge of content.edges.filter(e=>e.kind!=='feedback')){
+    neighbours.get(edge.source)!.push(edge.target)
+    neighbours.get(edge.target)!.push(edge.source)
+  }
+  const partnerAxis=(id:string)=>{
+    const near=neighbours.get(id)!
+    return near.length?near.reduce((s,peer)=>s+axis.get(peer)!,0)/near.length:axis.get(id)!
+  }
+  for(let pass=0;pass<3;pass++)for(const phase of nativePhases)for(const row of phase.rows.values()){
+    if(row.length<2)continue
+    row.sort((a,b)=>partnerAxis(a.id)-partnerAxis(b.id))
+    row.forEach((n,i)=>axis.set(n.id,laneIndex.get(n.laneId!)!+(i/(row.length-1)-.5)*.5))
+  }
+  const branchCenters=new Map<string,number>()
+  for(const phase of nativePhases)for(const row of phase.rows.values()){
+    if(row.length<2)continue
+    let offset=(laneWidths[laneIndex.get(row[0].laneId!)!]-rowWidth(row))/2
+    for(const node of row){const w=sizes.get(node.id)!.width;branchCenters.set(node.id,offset+w/2);offset+=w+gap}
+  }
+  for(const phase of nativePhases)for(const node of phase.nodes){
+    if(branchCenters.has(node.id)||node.kind==='decision')continue
+    const predecessors=content.edges.filter(e=>e.kind!=='feedback'&&e.target===node.id)
+    if(predecessors.length!==1)continue
+    const p=nodeIndex.get(predecessors[0].source)!,cx=branchCenters.get(p.id)
+    if(p.kind!=='decision'&&p.laneId===node.laneId&&cx!==undefined)branchCenters.set(node.id,cx)
+  }
+  const totalWidth=left+laneWidths.reduce((a,b)=>a+b,0)
   const fullHeight=header+nativePhases.reduce((n,p)=>n+p.height,0)
-  object(doc,root,cellId('title',content.id),content.title,{fmType:'decoration',fmId:content.id,fmRole:'title',fmDocumentId:content.id,fmKind:'swimlane',fmProfile:DEFAULT_SWIMLANE_PROFILE.id,fmProfileVersion:DEFAULT_SWIMLANE_PROFILE.version},{vertex:1,parent:'1',style:`text;${fontStyle(24)}align=left;verticalAlign=middle;fontStyle=1;fontColor=${colors.dark};resizable=1;spacing=0;`},{x:32,y:24,width:totalWidth,height:titleHeight})
+  const titleTop=24,titleWidth=options.preferences?.orientation==='horizontal'?fullHeight:totalWidth
+  const titleLines=content.title.split('\n').reduce((n,line)=>n+Math.max(1,Math.ceil(textUnits(line)*24/(titleWidth-24))),0)
+  const titleHeight=Math.max(48,titleLines*36+16),tableTop=titleTop+titleHeight
+  object(doc,root,cellId('title',content.id),content.title,{fmType:'decoration',fmId:content.id,fmRole:'title',fmDocumentId:content.id,fmKind:'swimlane',fmProfile:DEFAULT_SWIMLANE_PROFILE.id,fmProfileVersion:DEFAULT_SWIMLANE_PROFILE.version},{vertex:1,parent:'1',style:`text;${fontStyle(24)}align=left;verticalAlign=middle;fontStyle=1;fontColor=${colors.dark};resizable=1;spacing=0;`},{x:32,y:titleTop,width:titleWidth,height:titleHeight})
   const table=cellId('table',content.id)
   object(doc,root,table,'',{fmType:'decoration',fmId:content.id,fmRole:'table'},{vertex:1,parent:'1',style:`shape=table;childLayout=tableLayout;startSize=0;container=1;collapsible=0;recursiveResize=0;expand=0;fixedHeader=1;rowLines=1;columnLines=1;strokeColor=#aab7ca;fillColor=#ffffff;swimlaneFillColor=#ffffff;${fontStyle()}`},{x:32,y:tableTop,width:totalWidth,height:fullHeight})
   const head=cellId('header',content.id)
   object(doc,root,head,'',{fmType:'decoration',fmId:content.id,fmRole:'header-row'},{vertex:1,parent:table,style:`shape=tableRow;horizontal=0;startSize=${left};swimlaneHead=0;swimlaneBody=0;fillColor=${colors.dark};swimlaneFillColor=${colors.dark};fontColor=#ffffff;strokeColor=inherit;collapsible=0;dropTarget=0;recursiveResize=0;expand=0;${fontStyle(17)}fontStyle=1;`},{x:0,y:0,width:totalWidth,height:header})
   let x=left
   for(let i=0;i<content.lanes.length;i++){const lane=content.lanes[i];object(doc,root,cellId('lane',lane.id),lane.label,{fmType:'lane',fmId:lane.id,fmRole:'main'},{vertex:1,parent:head,style:`shape=partialRectangle;top=0;left=0;bottom=0;right=0;fillColor=${colors.dark};fontColor=#ffffff;strokeColor=inherit;connectable=0;align=center;verticalAlign=middle;${fontStyle(18)}fontStyle=1;`},{x,y:0,width:laneWidths[i],height:header});x+=laneWidths[i]}
-  // A child of the first header cell keeps the corner text inside the native
+  // A child of the first header cell keeps the corner inside the native
   // table's coordinate system without creating an extra native table column.
-  object(doc,root,cellId('corner',content.id),'阶段 / 角色',{fmType:'decoration',fmId:content.id,fmRole:'corner'},{vertex:1,parent:cellId('lane',content.lanes[0].id),style:`text;${fontStyle(17)}align=center;verticalAlign=middle;fontStyle=1;fontColor=#ffffff;`},{x:-left,y:0,width:left,height:header})
+  object(doc,root,cellId('corner',content.id),'阶段 / 角色',{fmType:'decoration',fmId:content.id,fmRole:'corner'},{vertex:1,parent:cellId('lane',content.lanes[0].id),style:`shape=rectangle;rounded=0;fillColor=${colors.dark};strokeColor=none;connectable=0;${fontStyle(17)}align=center;verticalAlign=middle;fontStyle=1;fontColor=#ffffff;`},{x:-left,y:0,width:left,height:header})
   let phaseY=header
   for(const data of nativePhases){
     const {phase,nodes,ranks,height,yByRank}=data,row=cellId('phase',phase.id||'unphased')
@@ -89,7 +137,9 @@ export async function compileForRelayout(input:DiagramContent,options:DrawioComp
       }
       for(const node of nodes.filter(n=>n.laneId===lane.id)){
         const size=sizes.get(node.id)!,fill=options.preferences?.nodeDefaults?.[node.kind]?.fill??node.color??(node.kind==='decision'?'#fff8e5':colors.soft)
-        const box={x:Math.round((laneWidths[i]-size.width)/2),y:yByRank[ranks.get(node.id)!],width:size.width,height:size.height}
+        const rank=ranks.get(node.id)!
+        const cx=branchCenters.get(node.id)??laneWidths[i]/2
+        const box={x:Math.max(0,Math.min(laneWidths[i]-size.width,Math.round(cx-size.width/2))),y:yByRank[rank]+Math.floor((data.rankHeights[rank]-size.height)/2),width:size.width,height:size.height}
         object(doc,root,cellId('node',node.id),node.label,nodeMetadata(node),{vertex:1,parent:intersection,style:`${styleShape(size.shape)}${fontStyle(size.font)}fillColor=${fill};strokeColor=${options.preferences?.nodeDefaults?.[node.kind]?.stroke??colors.brand};fontColor=${options.preferences?.nodeDefaults?.[node.kind]?.textColor??colors.dark};strokeWidth=1.5;spacing=12;arcSize=16;`},box)
         absoluteBoxes.set(node.id,{...box,x:32+x+box.x,y:tableTop+phaseY+box.y})
       }
@@ -213,7 +263,7 @@ export {patchDrawio} from './patch'
 
 /** This delivery exposes only explicit layout/direction, not unfinished visual options. */
 export async function configureDrawio(base:DrawingProjectV3,changes:import('../types').DrawioRenderingChanges):Promise<import('../types').DrawioConfigureResult>{
- if(!changes||typeof changes!=='object'||Array.isArray(changes)||Object.keys(changes).some(key=>!['orientation','relayout'].includes(key)))fail('UNSUPPORTED_RENDERING_OPTION','当前仅支持显式自动排版 relayout 与横竖方向 orientation，其他配置尚未开放')
- if(changes.relayout!==true)fail('RELAYOUT_REQUIRED','自动排版或切换方向需要显式 relayout=true；会重置人工位置与连线路径，保留样式和业务关系')
+ if(!changes||typeof changes!=='object'||Array.isArray(changes)||Object.keys(changes).some(key=>!['orientation','relayout','reroute'].includes(key)))fail('UNSUPPORTED_RENDERING_OPTION','当前支持整图排版、仅整理连线和切换方向')
+ if(changes.relayout!==true&&(changes.reroute!==true||changes.orientation!==undefined))fail('RELAYOUT_REQUIRED','请选择整图排版或仅整理连线，切换方向需要整图排版')
  return (await import('./configure')).configureDrawio(base,changes)
 }

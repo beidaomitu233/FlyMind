@@ -5,7 +5,7 @@ import {compileDrawio,projectDrawio,patchDrawio,DRAWIO_VERSION,DRAWIO_ADAPTER_VE
 import {attr,element,parseNative,serialize,children,MAX_DRAWIO_BYTES,type NativeDocument} from '../src/drawing/engine/drawio/xml'
 import {validateContent} from '../src/drawing/core/layers'
 import {contentHash} from '../src/drawing/engine/content-hash'
-import {inspectNativeLayout} from '../src/drawing/engine/drawio/routing'
+import {absoluteRouteBox,inspectNativeLayout,nativeReadonlyRoutes} from '../src/drawing/engine/drawio/routing'
 import type {DiagramContent} from '../src/drawing/core/model'
 import type {DrawingProjectV3} from '../src/drawing/engine/types'
 const fixture=async(name='pbs-main')=>validateContent(JSON.parse(await readFile(new URL(`./fixtures/drawio-baseline/${name}.content.json`,import.meta.url),'utf8')))
@@ -161,8 +161,46 @@ test('a new label reserves the unrelated native label and route without rewritin
 
 test('a genuinely blocked manual route corridor still rejects a new label without moving the old drawing',async()=>{
  const c=routingContent();delete c.edges[0].label
- const e=await compileDrawio(c);e.xml=mutate(e.xml,n=>{const g=children(bound(n,'edge','ab').cell,'mxGeometry')[0],points=element(n.document,'Array',{as:'points'});for(const[x,y]of [[-10000,306],[10000,306],[10000,326],[-10000,326],[-10000,346],[10000,346]])points.appendChild(element(n.document,'mxPoint',{x,y}));g.appendChild(points)})
+ const e=await compileDrawio(c);e.xml=mutate(e.xml,n=>{
+  const g=children(bound(n,'edge','ab').cell,'mxGeometry')[0],points=element(n.document,'Array',{as:'points'})
+  const a=absoluteRouteBox(n,bound(n,'node','a')),b=absoluteRouteBox(n,bound(n,'node','b'))
+  const middle=(a.y+a.h+b.y)/2
+  for(const [x,y] of [[-10000,middle-20],[10000,middle-20],[10000,middle],[-10000,middle],[-10000,middle+20],[10000,middle+20]])points.appendChild(element(n.document,'mxPoint',{x,y}))
+  g.appendChild(points)
+ })
  const input=project(c,e),original=input.rendering.engine.xml
  await assert.rejects(()=>patchDrawio(input,[{op:'add_edge',edge:{id:'blocked',source:'a',target:'b',label:'通道已被人工线路占用'}}]),/ROUTING_LABEL_NO_SPACE/)
  assert.equal(input.rendering.engine.xml,original)
+})
+
+test('native swimlane keeps role handoffs aligned, parallel branches apart and arrows on the painted shape',async()=>{
+ const c=routingContent()
+ c.lanes.push({id:'system',label:'系统'})
+ c.nodes=[
+  {id:'a',kind:'start',label:'进入',laneId:'r',phaseId:'p'},
+  {id:'choose',kind:'decision',label:'选择操作？',laneId:'r',phaseId:'p'},
+  {id:'edit',kind:'task',label:'编辑',laneId:'r',phaseId:'p'},
+  {id:'add',kind:'task',label:'新增',laneId:'r',phaseId:'p'},
+  {id:'store',kind:'task',label:'创建账号',laneId:'system',phaseId:'p'},
+  {id:'end',kind:'end',label:'完成',laneId:'system',phaseId:'p'}
+ ]
+ c.edges=[{id:'open',source:'a',target:'choose'},{id:'e',source:'choose',target:'edit',label:'编辑'},
+  {id:'n',source:'choose',target:'add',label:'新增'},{id:'create',source:'add',target:'store'},
+  {id:'merge1',source:'edit',target:'end'},{id:'merge2',source:'store',target:'end'}]
+ const eng=await compileDrawio(c),n=parseNative(eng.xml)
+ assert.deepEqual((await projectDrawio(eng.xml)).content,c)
+ const at=(id:string)=>absoluteRouteBox(n,bound(n,'node',id))
+ const [left,right]=[at('edit'),at('add')].sort((a,b)=>a.x-b.x)
+ assert.equal(right.x-left.x-left.w,64)
+ assert.equal(left.y,right.y)
+ assert.equal(left.y-at('choose').y-at('choose').h,64)
+ assert.equal(at('store').y,at('add').y)
+ assert.ok(at('end').y>at('store').y)
+ for(const route of nativeReadonlyRoutes(n))for(const [id,p] of [[route.source,route.points[0]],[route.target,route.points.at(-1)!]] as const){
+  const cell=n.cells.get(id!)!,kind=attr(cell.object,'fmKind')
+  if(!['decision','start','end'].includes(kind!))continue
+  const box=absoluteRouteBox(n,cell),dx=2*(p.x-box.x)/box.w-1,dy=2*(p.y-box.y)/box.h-1
+  assert.ok(Math.abs((kind==='decision'?Math.abs(dx)+Math.abs(dy):dx*dx+dy*dy)-1)<1e-7,route.id+' touches shape outline')
+ }
+ assert.deepEqual(inspectNativeLayout(n),[])
 })
