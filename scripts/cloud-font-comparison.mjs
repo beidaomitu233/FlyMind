@@ -12,6 +12,23 @@ if(process.platform!=='linux')throw Error('Linux font comparison is required')
 const kinds=['swimlane','flowchart','architecture','mindmap','dataflow','technical'],args=process.argv.slice(2)
 const digest=value=>createHash('sha256').update(value).digest('hex')
 
+// draw.io generates a new export prefix for each linear gradient. Compare the
+// same id and internal URL references without that prefix. Keep stops, colors,
+// geometry and the gradient's deterministic suffix in the drawing signature.
+function stableGradientReferences(svg){
+ const ids=[...svg.matchAll(/<linearGradient\b[^<>]*\bid="(drawio-svg-[A-Za-z0-9_-]{20}-gradient-[\w:.-]+)"/g)].map(m=>m[1])
+ const canonicalIds=new Set()
+ for(const id of ids){
+  const stable=id.replace(/^drawio-svg-[A-Za-z0-9_-]{20}-/,'drawio-svg-')
+  assert.ok(!canonicalIds.has(stable)&&!svg.includes(` id="${stable}"`),'ambiguous gradient id')
+  canonicalIds.add(stable)
+  svg=svg.replaceAll(` id="${id}"`,` id="${stable}"`)
+   .replaceAll(`url(#${id})`,`url(#${stable})`)
+   .replaceAll(`url(&quot;#${id}&quot;)`,`url(&quot;#${stable}&quot;)`)
+ }
+ return svg
+}
+
 if(args[0]==='--child'){
  const [,kind,mode,directory,...extra]=args
  if(extra.length||!kinds.includes(kind)||!['full','selected'].includes(mode)||!directory||!resolve(directory).startsWith(resolve(tmpdir())+sep))throw Error('Invalid comparison child')
@@ -26,7 +43,7 @@ if(args[0]==='--child'){
  const project=await createDrawingProject(content,compiled,{createdAt:1,updatedAt:1}),renderer=new NativeDrawioRenderer()
  let result
  try{result=await renderer.render(project,{scale:1,background:'white'})}finally{await renderer.close()}
- const report={kind,mode,projectSHA256:digest(JSON.stringify(project)),sourceXMLSHA256:digest(project.rendering.engine.xml),nativeXMLSHA256:digest(result.nativeXML),nativeXMLSignatureSHA256:digest(drawioRenderSignature(result.nativeXML)),nativeSVGSignature:svgDrawingSignature(result.nativeSVG),width:result.width,height:result.height,scale:result.scale,svgHeapMiB:HEAVY_MEMORY_PROFILE.svgHeapMiB,svgRssBytes:HEAVY_MEMORY_PROFILE.svgRssBytes}
+ const report={kind,mode,projectSHA256:digest(JSON.stringify(project)),sourceXMLSHA256:digest(project.rendering.engine.xml),nativeXMLSHA256:digest(result.nativeXML),nativeXMLSignatureSHA256:digest(drawioRenderSignature(result.nativeXML)),nativeSVGSignature:svgDrawingSignature(stableGradientReferences(result.nativeSVG)),width:result.width,height:result.height,scale:result.scale,svgHeapMiB:HEAVY_MEMORY_PROFILE.svgHeapMiB,svgRssBytes:HEAVY_MEMORY_PROFILE.svgRssBytes}
  await writeFile(join(directory,kind+'-'+mode+'.png'),result.png,{flag:'wx',mode:0o600})
  await writeFile(join(directory,kind+'-'+mode+'.json'),JSON.stringify(report),{flag:'wx',mode:0o600})
 }else{
