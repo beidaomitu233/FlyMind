@@ -19,6 +19,7 @@ function input(row:Row):ImportBatchItem{return {batchId,itemId:row.itemId,reques
 function update(){rows.value=[...rows.value];emit('pending',rows.value.some(r=>r.unknown)||working.value)}
 function show(group:string|null=null){if(!visible.value&&!rows.value.some(r=>r.unknown)){rows.value=[];message.value='';frozen.value=false;frozenTarget=undefined;batchId=crypto.randomUUID();target.value=group??''}visible.value=true}
 function close(){if(working.value)return;visible.value=false;dragDepth=0;dragging.value=false}
+function startOver(){if(working.value||rows.value.some(r=>r.unknown))return;rows.value=[];message.value='';frozen.value=false;frozenTarget=undefined;batchId=crypto.randomUUID();generation++}
 async function load(selection:ImportSelection[]){
  if(working.value||frozen.value)return
  const token=++generation;working.value=true;message.value='';emit('pending',true)
@@ -44,7 +45,7 @@ async function previews(token=++generation){
   if(token!==generation)return
   if(!row.selected||row.result||!row.format||!row.data)continue
   row.error=undefined
-  try{row.preview=await props.client.previewImportItem(input(row));if(!row.preview.supported&&!row.preview.duplicate)row.error='此文件类型尚未启用'}catch(e){row.error=e instanceof Error?e.message:String(e)}
+  try{row.preview=await props.client.previewImportItem(input(row));if(row.preview.duplicate)row.recordId=row.preview.duplicate.id;if(!row.preview.supported&&!row.preview.duplicate)row.error='此文件类型尚未启用'}catch(e){row.error=e instanceof Error?e.message:String(e)}
   update()
  }
  // Only actual server fingerprints may associate XML with JSON. Filename is not identity.
@@ -63,6 +64,7 @@ async function changeTarget(){if(frozen.value)return;batchId=crypto.randomUUID()
 async function choose(row:Row,event:Event){if(frozen.value)return;row.selected=(event.target as HTMLInputElement).checked;if(row.selected&&row.sourceId)for(const other of rows.value)if(other!==row&&other.sourceId===row.sourceId)other.selected=false;working.value=true;try{await previews()}finally{working.value=false;update()}}
 async function submit(){
  if(working.value||!selected.value.length||target.value==='new'&&!newName.value.trim())return
+ const attempted=[...selected.value]
  working.value=true;emit('pending',true);message.value=''
  if(!frozenTarget)frozenTarget=structuredClone(targetValue());frozen.value=true
  try{
@@ -74,8 +76,9 @@ async function submit(){
    update()
   }
  }finally{working.value=false;update()}
+ if(attempted.length===1&&attempted[0].result&&attempted[0].recordId){emit('open',attempted[0].recordId);close()}
 }
-function formatLabel(row:Row){if(row.format==='project')return 'project';if(row.format==='content')return 'json';if(row.format==='drawio')return 'drawio';return /\.(png|svg)$/i.test(row.path)?'图片':'文件'}
+function formatLabel(row:Row){if(/\.(md|markdown)$/i.test(row.path))return 'md';if(/\.xmind$/i.test(row.path))return 'xmind';if(row.format==='project')return 'project';if(row.format==='content')return 'json';if(row.format==='drawio')return 'drawio';return /\.(png|svg)$/i.test(row.path)?'图片':'文件'}
 function chip(row:Row):{text:string;tone:string}{
  if(row.result==='imported')return {text:'已导入',tone:'ok'}
  if(row.result==='duplicate')return {text:'已存在，未重复导入',tone:'muted'}
@@ -88,13 +91,13 @@ function chip(row:Row):{text:string;tone:string}{
  if(row.preview.duplicate)return {text:'已存在',tone:'muted'}
  return {text:'可导入',tone:'ok'}
 }
-function resultText(row:Row){if(row.result==='imported')return '';if(row.result==='duplicate')return '';if(row.unknown)return '结果待确认，可重试';if(row.error)return row.error;if(row.status==='duplicate')return row.reason??'重复来源';if(row.status==='unsupported'||row.status==='conflict')return row.reason;return row.preview?.duplicate?'':row.preview?(row.preview.quality?.issues.length?'可导入 · '+row.preview.quality.issues.length+' 项内容建议':''):''}
+function resultText(row:Row){if(row.unknown)return '结果待确认，可重试';if(row.error)return row.error;if(row.status==='duplicate')return row.reason??'重复来源';if(row.status==='unsupported'||row.status==='conflict')return row.reason;if(row.preview)return `${row.preview.title} · ${row.preview.mode==='canvas-only'?'可编辑画布':'业务图形'}${row.preview.quality?.issues.length?' · '+row.preview.quality.issues.length+' 项内容建议':''}`;return ''}
 defineExpose({show,dropped})
 </script>
 <template>
 <div v-if="visible" class="studio-overlay" @click.self="close"><section class="studio-dialog import-dialog" role="dialog" aria-modal="true" aria-label="导入图形">
  <header class="import-header">
-  <div><h2>导入图形</h2><p class="import-subtitle">支持 project.json、content.json、drawio；同一导出集自动合并，只恢复一份图形</p></div>
+  <div><h2>导入图形</h2><p class="import-subtitle">支持 FlyMind 文件、单页 draw.io、XMind 和 Markdown 大纲</p></div>
   <button class="studio-icon" aria-label="关闭导入" :disabled="working" @click="close"><Icon name="close" :size="16"/></button>
  </header>
  <div class="import-toolbar">
@@ -105,9 +108,9 @@ defineExpose({show,dropped})
  <div class="import-dropzone" :class="{dragging,filled:rows.length>0,disabled:working||frozen}" role="button" tabindex="0" aria-label="拖拽或选择要导入的文件" @click="!working&&!frozen&&files?.click()" @keydown.enter.prevent="!working&&!frozen&&files?.click()" @keydown.space.prevent="!working&&!frozen&&files?.click()" @dragenter.prevent="dragenter" @dragover.prevent="dragover" @dragleave="dragleave" @drop.prevent="dropped($event,target||null)">
   <Icon name="import" :size="rows.length?18:26"/>
   <template v-if="!rows.length"><p class="import-drop-main">拖拽文件或文件夹到此处</p><div class="import-drop-actions"><button class="studio-secondary" type="button" :disabled="working||frozen" @click.stop="files?.click()">选择文件</button><button class="studio-secondary" type="button" :disabled="working||frozen" @click.stop="directory?.click()">选择文件夹</button></div><p class="import-drop-hint">一次最多 {{MAX_IMPORT_BATCH_SOURCES}} 份不同图形 · 单文件不超过 2.5MB</p></template>
-  <template v-else><p class="import-drop-compact">继续拖拽文件替换当前选择，或 <button type="button" class="import-link" :disabled="working||frozen" @click.stop="files?.click()">选择文件</button> / <button type="button" class="import-link" :disabled="working||frozen" @click.stop="directory?.click()">选择文件夹</button></p></template>
+  <template v-else><p class="import-drop-compact"><template v-if="frozen">{{rows.some(r=>r.unknown)?'请先重试结果待确认的项目':'本批已提交'}} <button type="button" class="import-link" :disabled="working||rows.some(r=>r.unknown)" @click.stop="startOver">重新选择</button></template><template v-else>拖拽替换当前选择，或 <button type="button" class="import-link" :disabled="working" @click.stop="files?.click()">选择文件</button> / <button type="button" class="import-link" :disabled="working" @click.stop="directory?.click()">选择文件夹</button></template></p></template>
  </div>
- <input ref="files" type="file" multiple accept=".json,.drawio,.xml,.svg,.png" hidden @change="chosen"><input ref="directory" type="file" webkitdirectory multiple hidden @change="chosen">
+ <input ref="files" type="file" multiple accept=".json,.drawio,.xml,.md,.markdown,.xmind,.svg,.png" hidden @change="chosen"><input ref="directory" type="file" webkitdirectory multiple hidden @change="chosen">
  <ul v-if="rows.length" class="import-list" aria-label="导入文件列表">
   <li v-for="row in rows" :key="row.itemId" class="import-row" :class="{disabled:!row.selected}">
    <label class="import-row-check"><input type="checkbox" :aria-label="'导入 '+row.path" :checked="row.selected" :disabled="working||frozen||row.status==='unsupported'||row.status==='duplicate'" @change="choose(row,$event)"></label>
@@ -116,6 +119,7 @@ defineExpose({show,dropped})
    <span class="import-chip" :data-tone="chip(row).tone">{{chip(row).text}}</span>
   </li>
  </ul>
+ <p v-if="rows.some(r=>/\.(xmind|md|markdown)$/i.test(r.path))" class="import-note">XMind 仅导入单张新版图的主题标题与层级；Markdown 支持标题和缩进列表。转换后保存主题内容，不保留原文件及其他信息。</p>
  <div v-if="message" class="import-alert" role="alert"><Icon name="bolt" :size="14"/><span>{{message}}</span></div>
  <footer class="studio-dialog-actions import-footer">
   <span class="import-summary" role="status">{{working?'处理中…':successful?'已导入 '+successful+' 张，共 '+rows.length+' 项':rows.length?'共 '+rows.length+' 项 · 已选择 '+selected.length+' 份 · 可导入 '+readyCount+' 份':''}}</span>
@@ -163,6 +167,7 @@ defineExpose({show,dropped})
 .import-chip[data-tone="error"]{background:#fbe7e7;color:#b54444}
 .import-alert{display:flex;align-items:flex-start;gap:8px;margin-top:12px;padding:10px 12px;border:1px solid #f0caca;border-radius:10px;background:#fdf0f0;color:#a84444;font-size:12px;line-height:1.5}
 .import-alert svg{flex:none;margin-top:1px}
+.import-note{margin:10px 0 0;font-size:11px;line-height:1.5;color:var(--fm-muted,#7e8696)}
 .import-footer{display:flex;align-items:center;gap:10px;margin-top:16px}
 .import-summary{margin-right:auto;font-size:12px;color:var(--fm-muted,#7e8696)}
 </style>

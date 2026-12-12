@@ -8,6 +8,7 @@ import {NativeImportService} from './application/native-imports'
 import {nativeDocumentCapabilities} from '../src/drawing/services/native-capabilities'
 import {applicationDrawingGuide} from './mcp-native/guide'
 import type {CloudReleaseManifest} from './cloud/mcp-compat'
+import {AssistantService} from './application/assistant'
 
 export function nativeError(error:unknown){
   const e=error as {message?:string;status?:number;code?:string;currentRevision?:number;quality?:unknown}
@@ -18,10 +19,13 @@ export function nativeError(error:unknown){
 export function nativeRouter(service:NativeDiagramService,exports?:NativeExportService,options:{release?:CloudReleaseManifest;assertExportAdmission?:()=>void}={}){
   const router=Router()
   const imports=new NativeImportService(service)
+  const assistant=new AssistantService(service)
   router.use((_req,_res,next)=>{if(!service.enabled)next(new StoreError('Native pilot 未启用',404,undefined,'NATIVE_PILOT_DISABLED'));else next()})
   router.use((req,_res,next)=>{try{if(['POST','PUT','PATCH','DELETE'].includes(req.method))service.assertWorkspaceIdentity(req.get('X-FlyMind-DataRoot-Id'));next()}catch(error){next(error)}})
   router.get('/diagrams',async(_req,res)=>res.json(await service.list()))
   router.get('/capabilities',(_req,res)=>res.json(nativeDocumentCapabilities()))
+  router.get('/assistant',(_req,res)=>{res.set('Cache-Control','no-store');res.json(assistant.status())})
+  router.post('/assistant/preview',async(req,res)=>{res.set('Cache-Control','no-store');res.json(await assistant.preview(req.body))})
   router.get('/guide',async(req,res)=>{if(Object.keys(req.query).some(k=>k!=='kind')||req.query.kind!==undefined&&typeof req.query.kind!=='string')throw new StoreError('绘图规则参数无效');res.json(await applicationDrawingGuide(req.query.kind,options.release))})
   router.post('/imports',async(req,res)=>res.status(201).json(await imports.import(req.body,req.get('X-FlyMind-DataRoot-Id'))))
   router.post('/imports/preview',async(req,res)=>res.json(await imports.preview(req.body,req.get('X-FlyMind-DataRoot-Id'))))
@@ -56,12 +60,14 @@ export function nativeRouter(service:NativeDiagramService,exports?:NativeExportS
   router.get('/diagrams/:id/business-mapping',async(req,res)=>res.json(await service.canvasMappingCells(req.params.id)))
   router.post('/diagrams/:id/business-mapping/preview',async(req,res)=>res.json(await service.previewCanvasMapping(req.params.id,req.body)))
   router.post('/diagrams/:id/editor-save',async(req,res)=>res.json(await service.saveEditor(req.params.id,req.body,req.get('X-FlyMind-DataRoot-Id'))))
+  router.post('/diagrams/:id/content-restore',async(req,res)=>res.json(await service.restoreContent(req.params.id,req.body,req.get('X-FlyMind-DataRoot-Id'))))
   router.post('/diagrams/:id/content-patch',async(req,res)=>res.json(await service.patchContent(req.params.id,req.body,req.get('X-FlyMind-DataRoot-Id'))))
   router.post('/ai/diagrams',async(req,res)=>res.status(201).json(await service.createAI(req.body,req.get('X-FlyMind-DataRoot-Id'))))
   router.post('/ai/validate',async(req,res)=>res.json(await service.validateAI(req.body.content)))
   router.post('/ai/diagrams/:id/content-patch',async(req,res)=>res.json(await service.patchAI(req.params.id,req.body,req.get('X-FlyMind-DataRoot-Id'))))
   router.post('/ai/diagrams/:id/content-update',async(req,res)=>res.json(await service.updateAI(req.params.id,req.body,req.get('X-FlyMind-DataRoot-Id'))))
   if(exports){
+    router.post('/diagrams/:id/exports/source',async(req,res)=>{res.set('Cache-Control','no-store');res.json(await exports.source(req.params.id,req.body,req.get('X-FlyMind-DataRoot-Id')))})
     router.post('/diagrams/:id/exports/snapshot',async(req,res)=>res.status(202).json(await exports.createSnapshot(req.params.id,req.body,req.get('X-FlyMind-DataRoot-Id'),options.assertExportAdmission)))
     router.post('/diagrams/:id/exports',async(req,res)=>res.status(202).json(await exports.create(req.params.id,req.body,req.get('X-FlyMind-DataRoot-Id'),options.assertExportAdmission)))
     router.get('/exports/:jobId',async(req,res)=>{res.set('Cache-Control','no-store');res.json(await exports.get(req.params.jobId))})

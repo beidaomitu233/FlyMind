@@ -27,8 +27,11 @@ onBeforeRouteLeave(async()=>!authorized.value||await studio.value?.prepareLeave(
 
 <template>
   <div v-if="authorized" class="local-authorized">
-    <button class="local-account" type="button" :disabled="busy" @click="logout">{{ status?.principal?.user.name }} · 退出</button>
-    <NativeStudio ref="studio" :key="status!.principal!.session.id" :draft-repository="repository" :client-options="options" :read-only="status?.principal?.team.role==='viewer'" />
+    <NativeStudio ref="studio" :key="status!.principal!.session.id" :draft-repository="repository" :client-options="options" :read-only="status?.principal?.team.role==='viewer'">
+      <template #sidebar-footer>
+        <button class="local-account" type="button" :disabled="busy" @click="logout">{{ status?.principal?.user.name }} · 退出</button>
+      </template>
+    </NativeStudio>
   </div>
   <main v-else class="local-authorization">
     <button class="local-documentation-button" type="button" aria-label="文档" title="文档" @click="documentationOpen=true"><Icon name="book"/></button>
@@ -46,5 +49,5 @@ onBeforeRouteLeave(async()=>!authorized.value||await studio.value?.prepareLeave(
 
 <style scoped>
 .local-authorization .local-documentation-button{position:fixed;top:24px;right:24px;width:36px;height:36px;padding:0;display:grid;place-items:center;border:1px solid #dddde5;border-radius:8px;background:#fff;color:#666;cursor:pointer}.local-documentation-button:focus-visible{outline:2px solid #7567e8;outline-offset:3px}
-.local-authorized{height:100vh}.local-account{position:fixed;right:70px;top:9px;z-index:90;border:1px solid #d9d9e2;border-radius:6px;padding:5px 9px;background:#fff;color:#333;font-size:12px}.local-authorization{min-height:100vh;display:grid;place-items:center;background:#f5f6fa;color:#292932;font:14px system-ui}.local-authorization form{width:300px;display:grid;gap:16px}.local-authorization h1{font-size:22px;margin:0}.local-authorization p{margin:0}.local-authorization label{display:grid;gap:7px}.local-authorization input,.local-authorization select,.local-authorization button{padding:10px;border:1px solid #d4d4df;border-radius:6px;font:inherit}.local-authorization button{background:#7567e8;color:white;cursor:pointer}.local-authorization [role=alert]{color:#ad3030}
+.local-authorized{height:100vh}.local-authorized .local-account{display:flex;justify-content:flex-start;min-height:42px;padding:10px 12px;margin-top:6px;border-top:1px solid var(--ui-border);color:var(--ui-muted);font-size:13px}.local-authorized .local-account:hover{background:var(--ui-hover)}.local-authorization{min-height:100vh;display:grid;place-items:center;background:#f5f6fa;color:#292932;font:14px system-ui}.local-authorization form{width:300px;display:grid;gap:16px}.local-authorization h1{font-size:22px;margin:0}.local-authorization p{margin:0}.local-authorization label{display:grid;gap:7px}.local-authorization input,.local-authorization select,.local-authorization button{padding:10px;border:1px solid #d4d4df;border-radius:6px;font:inherit}.local-authorization button{background:#7567e8;color:white;cursor:pointer}.local-authorization [role=alert]{color:#ad3030}
 </style>

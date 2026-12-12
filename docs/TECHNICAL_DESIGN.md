@@ -138,7 +138,7 @@ interface ProjectV3 {
 
 D07 导入扩展使用独立联合分支 `NativeDrawingProject = DrawingProjectV3 | NativeCanvasProjectV3`。业务分支继续严格验证上面的两层结构；仅画布分支为 `{schemaVersion:3, mode:'canvas-only', id, title, rendering:{engine:{name:'drawio',version,adapterVersion,xml,xmlHash}}, createdAt,updatedAt}`，没有 content、kind、profile、contentHash 或业务质量分。`xmlHash` 绑定保存原 XML，不能冒充业务摘要。该分支共用记录身份、CAS、历史、组织和删除规则，尚在 D07 实现/验收中。
 
-无元数据的单页原生稿才能进入仅画布模式；残缺 FlyMind 映射明确 invalid，不降级掩盖损坏。显式属性映射从原生可见元素建立类型/归属/父子/连接并严格投影，验证后新修订转换业务模式，保留原稿和几何。导入预览在用户确认前不落库，确认绑定原始字节/请求身份/目标组，未确认的网络结果沿原请求精确重试。
+无元数据的单页原生稿才能进入仅画布模式；残缺 FlyMind 映射明确 invalid，不降级掩盖损坏。显式属性映射从原生可见元素建立类型/归属/父子/连接并严格投影，验证后新修订转换业务模式，保留原稿和几何。导入预览在用户确认前不落库，确认绑定原始字节/请求身份/目标组，未确认的网络结果沿原请求精确重试。手动重命名仅画布时，现有 content-patch 只接受单个 set_title，按工作区身份、修订和请求身份提交；原生 XML 和摘要保持不变，其他业务 patch 仍需显式映射。
 
 `preferences` 存主题、方向、节点标准、线路标准、显式覆盖的策略。几何、折点、文字位置、组合和装饰的最终事实存于 engine.xml。旧 rendering.positions 等在迁移时一次转换，不能与 XML 长期双写并各自生效。
 
@@ -241,6 +241,8 @@ DrawioViewport最多保留当前与候选两个独立Host，各自source/control
 2026-10-17 原UI适配：FlyMind继续提供原侧栏、新建对话框、标题、工具栏、业务属性和格式导出菜单。画布采用固定官方 `ui=min&sidebar=0&format=0`，原生形状库按需打开，避免两套固定菜单和侧栏。五类创建/编辑/导出使用同一NativeClient、NativeSaveSession及SQLite，不另建产品数据源。
 
 显式业务属性提交与普通自动保存区分：先提交当前文字并flush，再以最新revision调用manual content-patch；Host读取公开export的scale/translate和只读DOM滚动位置，公开load返回XML并恢复同一模型视口；同一SaveSession采纳新修订，不重建iframe。固定31.5.3公开merge不进入本地撤销栈，因此该显式提交清空此前画布Undo历史，避免撤销越过已提交属性；之后的新画布操作仍可撤销。选区不保证保留，普通保存/ack仍绝不load。读取iframe滚动元素用存在/数值检查，不能使用父窗口HTMLElement的instanceof判断。
+
+脑图选中主题时，纯文本多行粘贴将非空行按空格或制表符缩进构造成其子主题树，父子连线和全部节点处于一个原生撤销事务；单次最多 100 个主题，整体仍受 500 节点限制。过长、过深或超限内容在修改画布前拒绝。单行、文字编辑框、HTML、图片及原生 draw.io 剪贴板继续由编辑器处理。
 
 收到外部新修订且本地干净时，可以加载新文档并恢复视角和可匹配选区；外部更新会重建原生撤销基线，需记录来源。存在本地未保存修改时进入冲突状态，不自动加载。跨用户或 AI 的合并不冒充本地可撤销操作。
 
@@ -438,6 +440,8 @@ MCP 执行错误使用 isError 及结构化错误文本；字段 schema 错误�
 
 重型 XML 投影、增量编译和校验在事务外执行；事务内再次检查 revision、删除状态及同步基线。短事务一次写入：当前文档、不可变历史快照、质量/同步元数据、幂等结果、待导出任务。
 
+业务内容撤销与重做使用 `POST /studio-api/native/diagrams/:id/content-restore`，请求 `{sourceRevision,expectedRevision,requestId}`，返回新的业务图 `NativeRecord`。服务端只读取当前工作区同图、同业务类型的原生历史快照，保留创建身份并以当前修订 CAS 提交；内容或几何有变化时生成新修订，完全一致时沿用既有无变更规则；不接受调用方提供的快照，不支持仅画布或跨类型恢复。请求受图形写权限、工作区身份、存活状态和幂等重放保护，并记录内容恢复操作；排版恢复继续使用独立接口及内容一致性约束。
+
 建议扩展现有数据库：
 
 | 数据 | 处理 |
@@ -486,7 +490,7 @@ worker 默认串行处理一个任务，使用可复用浏览器和隔离页面�
 
 ### 10.2 输出与时间
 
-D04 API 的固定格式名沿用 `png/svg/drawio/json/project.json`。`POST /native/diagrams/:id/exports` 以 expectedRevision/requestId 绑定快照，后台修改图形不改变既有任务输入；GET 任务与五种白名单资源不接受任意文件路径。失败显式 retry 为同一原快照创建新 job/exportId 并记录 sourceJobId，不复用失败任务的发布目录。透明/白底和请求比例独立于业务内容；实际比例由像素预算决定并在结果说明。
+D04 API 的固定格式名沿用 `png/svg/drawio/json/project.json`。 `POST /native/diagrams/:id/exports/source` 接受 `{expectedRevision,format}`（format 为 `drawio/json/project.json`），校验工作区身份与当前修订后返回 `{filename,mediaType,contents}`，不启动图片渲染；仅画布不支持内容 JSON，云端沿用 `export:create` 权限。工作台下载图片使用导出任务，同一工作区、图形与修订复用已提交任务，暂时无法确认的提交沿用原 requestId 重试。`POST /native/diagrams/:id/exports` 以 expectedRevision/requestId 绑定快照，后台修改图形不改变既有任务输入；GET 任务与五种白名单资源不接受任意文件路径。失败显式 retry 为同一原快照创建新 job/exportId 并记录 sourceJobId，不复用失败任务的发布目录。透明/白底和请求比例独立于业务内容；实际比例由像素预算决定并在结果说明。
 
 D05 补充竞态处理（已验收指定范围）：AI 保存回执重放时，当前图可能已经推进至下一修订。显式历史快照导出入口只接受图形 ID/revision/requestId/options，由服务器从同库不可变 `diagram_versions` 读取 v3，事务内再次复核历史 JSON/摘要、当前存活与工作区身份后入队，不接受调用者提交任意快照。原当前版本导出仍保留 CAS 语义。MCP 保存与导出请求各有稳定幂等键；历史回执的元数据和图片始终锚定同一原修订，并明确当前修订及历史标记，不会因后续编辑而重建图形或混用最新标题/时间。
 

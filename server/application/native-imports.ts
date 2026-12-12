@@ -16,6 +16,7 @@ import {DRAWIO_VERSION,DRAWIO_ADAPTER_VERSION} from '../../src/drawing/engine/co
 import type {NativeDrawingProject} from '../../src/drawing/engine/types'
 import {inspectDrawing} from '../../src/drawing/core/drawing-quality'
 import {nativeIdentity,type NativeDrawingRecord} from '../document-record'
+import {expandDrawio} from '../imports/drawio'
 /** Manual file import preserves structural drafts; it is not AI quality admission. */
 export class NativeImportService {
  constructor(readonly diagrams:NativeDiagramService){}
@@ -35,7 +36,7 @@ export class NativeImportService {
    if(!drawioCapabilities().supportedKinds.includes(content.kind))throw new StoreError('此类型尚未适配',422,undefined,'NATIVE_KIND_UNSUPPORTED')
    const profile=defaultProfileForKind(content.kind),engine=await compileDrawio(content,{profile});project=await createDrawingProject(content,engine,{profile});format='content-json'
   }else if(parsed.input.format==='drawio'){
-   const inspected=await inspectNativeImport(raw)
+   const inspected=await inspectNativeImport(expandDrawio(raw))
    if(inspected.status==='invalid')throw new StoreError('原生文件损坏、超限或含无法同步的业务元数据：'+inspected.diagnostics.map(d=>d.code).join(','),422,undefined,'IMPORT_NATIVE_INVALID')
    if(inspected.status==='business'){const projection=inspected.projection;sourceDocumentId=projection.content.id;project=await createDrawingProject(projection.content,{name:'drawio',version:DRAWIO_VERSION,adapterVersion:DRAWIO_ADAPTER_VERSION,xml:projection.xml,contentHash:projection.contentHash});project=await rebindNativeProject(project,diagramId);format='drawio-business';diagnostics=projection.diagnostics}
    else {const now=Date.now();project=await createNativeCanvasProject(inspected.xml,{id:diagramId,title:parsed.input.title??'导入画布',createdAt:now,updatedAt:now});format='drawio-canvas'}

@@ -118,6 +118,18 @@ export class NativeDiagramService {
     if(isCanvasRecord(historical)||canonicalContentJson(historical.document.content)!==canonicalContentJson(base.document.content))throw new StoreError('业务内容已改变，不能用旧排版覆盖当前图形',409,expected,'LAYOUT_HISTORY_CHANGED')
     return this.store.commitNative(id,expected,{...base.document,rendering:historical.document.rendering},m)
   }
+  async restoreContent(id:string,input:unknown,expectedDataRootId?:string):Promise<NativeDiagramRecord>{
+    this.available();this.store.id(id);this.assertWorkspaceIdentity(expectedDataRootId)
+    const value=exact(input,['sourceRevision','expectedRevision','requestId'],['sourceRevision','expectedRevision','requestId'])
+    const expected=revision(value.expectedRevision),source=revision(value.sourceRevision)
+    const m=mutation('content-restore',id,value,expectedDataRootId),replay=await this.store.replayNative(m)
+    if(replay)return replay
+    const base=await this.get(id);this.expected(base,expected)
+    const historical=await this.store.getNativeDrawingRevision(id,source)
+    if(isCanvasRecord(historical)||historical.document.content.kind!==base.document.content.kind||historical.document.createdAt!==base.document.createdAt)throw new StoreError('历史修订不是同一业务类型的图形',409,base.revision,'CONTENT_HISTORY_MISMATCH')
+    const project=await validateDrawingProject(historical.document)
+    return this.store.commitNative(id,expected,project,m)
+  }
   async configureRendering(id:string,input:unknown,expectedDataRootId?:string){
     this.available();this.store.id(id)
     const value=exact(input,['rendering','expectedRevision','requestId'],['rendering','expectedRevision','requestId']),expected=revision(value.expectedRevision)
@@ -213,14 +225,22 @@ export class NativeDiagramService {
     if(!nativeDocumentCapabilities().imports.canvasOnly)throw new StoreError('仅画布业务映射尚未启用',422,undefined,'NATIVE_CANVAS_UNSUPPORTED')
     const value=exact(input,['mapping','expectedRevision'],['mapping','expectedRevision']),base=await this.getDrawing(id);this.expected(base,revision(value.expectedRevision));if(!isCanvasRecord(base))throw new StoreError('此图已有业务映射',409,base.revision,'NATIVE_MODE_MISMATCH');const project=await validateDrawingProject(await mapNativeCanvas(base.document,value.mapping));return {revision:base.revision,kind:project.content.kind,nodes:project.content.nodes.length,edges:project.content.edges.length,quality:inspectDrawing(project.content)}
   }
-  async patchContent(id:string,input:unknown,expectedDataRootId?:string):Promise<NativeDiagramRecord>{
+  async patchContent(id:string,input:unknown,expectedDataRootId?:string):Promise<NativeDrawingRecord>{
     this.available();this.store.id(id)
     const value=exact(input,['operations','expectedRevision','requestId'],['operations','expectedRevision','requestId'])
     const expected=revision(value.expectedRevision)
     if(!Array.isArray(value.operations)||!value.operations.length||value.operations.length>500)throw new StoreError('operations 需要 1–500 项')
-    const m=mutation('content-patch',id,value,expectedDataRootId),replay=await this.store.replayNative(m)
+    const m=mutation('content-patch',id,value,expectedDataRootId),replay=await this.store.replayNativeDrawing(m)
     if(replay)return replay
-    const base=await this.store.getNative(id);this.expected(base,expected)
+    const base=await this.store.getNativeDrawing(id);this.expected(base,expected)
+    if(isCanvasRecord(base)){
+      if(value.operations.length!==1)throw new StoreError('仅画布只支持单独修改标题',422,undefined,'BUSINESS_MAPPING_REQUIRED')
+      const operation=exact(value.operations[0],['op','title'],['op','title'])
+      if(operation.op!=='set_title')throw new StoreError('仅画布只支持修改标题',422,undefined,'BUSINESS_MAPPING_REQUIRED')
+      if(typeof operation.title!=='string'||!operation.title.trim()||operation.title.trim().length>160)throw new StoreError('标题需要 1–160 个字符')
+      const candidate=await validateNativeProject({...base.document,title:operation.title.trim()})
+      return this.store.commitNativeDrawing(id,expected,candidate,m)
+    }
     const engine=await patchDrawio(base.document,value.operations as DiagramOperation[])
     const projection=await import('../../src/drawing/engine/drawio').then(module=>module.projectDrawio(engine.xml,base.document.content))
     const candidate=await validateDrawingProject({...base.document,content:projection.content,rendering:{...base.document.rendering,engine}})

@@ -14,10 +14,14 @@ function obstacles(n:NativeDocument,e:NativeCell,container?:NativeCell){
  const segments=routes.flatMap(r=>r.points.slice(1).map((p,i)=>({id:r.id+':segment',x:Math.min(p.x,r.points[i].x)-2,y:Math.min(p.y,r.points[i].y)-2,w:Math.abs(p.x-r.points[i].x)+4,h:Math.abs(p.y-r.points[i].y)+4})))
  return [...nodes,...headers,...others,...labels,...segments]
 }
-function canGrow(n:NativeDocument,container:NativeCell,width:number,height:number){
+function canGrow(n:NativeDocument,container:NativeCell,width:number,height:number,placingId?:string){
  const old=absoluteRouteBox(n,container),candidate={...old,w:width,h:height}
  if(width>50000||height>50000)return false
- const external=[...layers(n).filter(e=>e.id!==container.id),...mainEntries(n).filter(e=>businessType(e)==='node'&&attr(e.cell,'parent')!==container.id)].map(e=>absoluteRouteBox(n,e))
+ const external=[...layers(n).filter(e=>e.id!==container.id),...mainEntries(n).filter(e=>businessType(e)==='node'&&e.id!==placingId&&attr(e.cell,'parent')!==container.id),...[...n.cells.values()].filter(e=>e.id!==placingId&&e.id!==container.id&&attr(e.cell,'vertex')==='1'&&attr(e.cell,'parent')==='1'&&!['node','layer'].includes(businessType(e)??''))].map(e=>absoluteRouteBox(n,e))
+ for(const route of (attr(container.object,'fmArchitectureBand')==='1'?nativeReadonlyRoutes(n):[]).filter(route=>route.source!==placingId&&route.target!==placingId)){
+  if(route.label)external.push({...route.label,id:route.id+':label'})
+  for(let i=1;i<route.points.length;i++){const p=route.points[i-1],q=route.points[i];external.push({id:route.id+':segment',x:Math.min(p.x,q.x)-2,y:Math.min(p.y,q.y)-2,w:Math.abs(p.x-q.x)+4,h:Math.abs(p.y-q.y)+4})}
+ }
  return external.every(obstacle=>area(candidate,obstacle)<=area(old,obstacle)+.001)
 }
 /** A bounded local empty-space search. Nodes/headers/labels/saved routes remain
@@ -25,7 +29,8 @@ function canGrow(n:NativeDocument,container:NativeCell,width:number,height:numbe
 export function placeLocalNode(n:NativeDocument,e:NativeCell,container:NativeCell|undefined,content:DiagramContent,node:DiagramNode,horizontal:boolean){
  if(container)unlocked(n,container)
  const parentId=container?.id??'1',parentBox=container?absoluteRouteBox(n,container):{x:0,y:0,w:0,h:0},b=box(e)
- const start=Number(container&&styleValue(container,'startSize')||0),minX=container?(styleValue(container,'horizontal')==='0'?start+14:24):64,minY=container?(styleValue(container,'horizontal')==='0'?24:start+24):128
+ const band=container&&attr(container.object,'fmArchitectureBand')==='1',bottomPadding=band?10:24
+ const start=Number(container&&styleValue(container,'startSize')||0),minX=container?(styleValue(container,'horizontal')==='0'?start+14:24):64,minY=container?(band?14:styleValue(container,'horizontal')==='0'?24:start+24):128
  const neighbors:Array<{entry:NativeCell;before:boolean;label?:string}>=content.edges.filter(edge=>edge.source===node.id||edge.target===node.id).flatMap(edge=>{const id=edge.source===node.id?edge.target:edge.source;const entry=mainEntries(n).find(e=>businessType(e)==='node'&&attr(e.object,'fmId')===id);return entry?[{entry,before:edge.target===node.id,label:edge.label}]:[]})
  if(!neighbors.length&&node.parentId){const p=mainEntries(n).find(e=>businessType(e)==='node'&&attr(e.object,'fmId')===node.parentId);if(p)neighbors.push({entry:p,before:true})}
  const neighbor=neighbors.find(x=>x.before)??neighbors[0],nb=neighbor&&absoluteRouteBox(n,neighbor.entry)
@@ -42,8 +47,8 @@ export function placeLocalNode(n:NativeDocument,e:NativeCell,container:NativeCel
   const candidate={id:e.id,x:parentBox.x+point.x,y:parentBox.y+point.y,w:b.width,h:b.height}
   const footprint=[candidate,...ownHeaders.map(header=>({...header,x:header.x+candidate.x-ownBox.x,y:header.y+candidate.y-ownBox.y}))]
   if(Math.max(Math.abs(candidate.x),Math.abs(candidate.y),candidate.x+b.width,candidate.y+b.height)>50000||fixed.some(obstacle=>footprint.some(shape=>intersects(shape,obstacle,8))))continue
-  const width=container?Math.max(parentBox.w,point.x+b.width+24):0,height=container?Math.max(parentBox.h,point.y+b.height+24):0
-  if(container&&!canGrow(n,container,width,height))continue
+  const width=container?Math.max(parentBox.w,point.x+b.width+24):0,height=container?Math.max(parentBox.h,point.y+b.height+bottomPadding):0
+  if(container&&!canGrow(n,container,width,height,e.id))continue
   e.cell.setAttribute('parent',parentId);setBox(e,point)
   if(container&&(width!==parentBox.w||height!==parentBox.h))setBox(container,{width,height})
   return
@@ -51,9 +56,9 @@ export function placeLocalNode(n:NativeDocument,e:NativeCell,container:NativeCel
  fail('LOCAL_CONTAINER_NO_SPACE','目标附近没有不覆盖已有节点、分组标题、标签或线路的局部空位；请显式自动排版，原图未修改')
 }
 export function growLocalContainer(n:NativeDocument,container:NativeCell,e:NativeCell){
- const b=box(e),old=box(container),width=Math.max(old.width,b.x+b.width+24),height=Math.max(old.height,b.y+b.height+24)
+ const b=box(e),old=box(container),width=Math.max(old.width,b.x+b.width+24),height=Math.max(old.height,b.y+b.height+(attr(container.object,'fmArchitectureBand')==='1'?10:24))
  if(width===old.width&&height===old.height)return
- unlocked(n,container);if(!canGrow(n,container,width,height))fail('LOCAL_CONTAINER_NO_SPACE','局部分层扩容会覆盖已有对象；请显式自动排版，原图未修改')
+ unlocked(n,container);if(!canGrow(n,container,width,height,e.id))fail('LOCAL_CONTAINER_NO_SPACE','局部分层扩容会覆盖已有对象；请显式自动排版，原图未修改')
  setBox(container,{width,height})
 }
 /** Existing drafts may contain old defects. Compare conflict magnitude, not just

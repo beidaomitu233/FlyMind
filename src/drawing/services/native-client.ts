@@ -4,6 +4,10 @@ import type {ImportBatchItem,ImportBatchPreview,ImportBatchResult} from './impor
 import type {ActivityQuery,ActivityPage} from '../../../server/activity/records'
 import {DRAWIO_VERSION,DRAWIO_ADAPTER_VERSION,DEFAULT_SWIMLANE_PROFILE} from '../engine/constants'
 import {nativeDocumentCapabilities} from './native-capabilities'
+import type {AssistantPreview,AssistantPreviewInput} from './assistant-types'
+import type {DiagramContent} from '../core/model'
+import type {DiagramOperation} from '../core/operations'
+export type {AssistantPreview,AssistantPreviewInput} from './assistant-types'
 
 /** Native API adapter only; no localStorage replay and no document downgrades. */
 export class NativeClient implements NativeTransport {
@@ -37,12 +41,17 @@ export class NativeClient implements NativeTransport {
   async health(){const value=await this.request<NativeHealth>('/health');if(typeof value?.dataRootId!=='string'||!value.dataRootId||!value.capabilities)throw new NativeApiError('工作区身份响应无效',0,'INVALID_RESPONSE');if(this.expectedDataRootId&&value.dataRootId!==this.expectedDataRootId)throw new NativeApiError('工作区身份已改变，不能自动重绑',409,'WORKSPACE_MISMATCH');if(this.bootstrap&&value.capabilities.nativePilot){const r=value.runtime,c=value.capabilities,expected=nativeDocumentCapabilities();if(value.name!=='flymind'||value.version!==packageInfo.version||value.storage!=='sqlite'||r?.application!=='flymind'||r.appVersion!==packageInfo.version||r.apiVersion!==1||!r.instanceId||!r.rootPathId||c.apiVersion!==1||c.drawingProjectVersion!==3||c.drawioVersion!==DRAWIO_VERSION||c.adapterVersion!==DRAWIO_ADAPTER_VERSION||c.profile?.id!==DEFAULT_SWIMLANE_PROFILE.id||c.profile.version!==DEFAULT_SWIMLANE_PROFILE.version||JSON.stringify(c.supportedKinds)!==JSON.stringify(expected.supportedKinds)||JSON.stringify(c.profiles)!==JSON.stringify(expected.profiles)||c.configureRendering!==expected.configureRendering||JSON.stringify(c.imports)!==JSON.stringify(expected.imports)||c.nativeExports!==true)throw new NativeApiError('Runtime版本/能力握手不符',409,'RUNTIME_VERSION_MISMATCH')}return value}
   async get(id:string){return this.request<NativeDrawingRecord>('/native/diagrams/'+encodeURIComponent(id))}
   async capabilities(){return this.request<ReturnType<typeof nativeDocumentCapabilities>>('/native/capabilities')}
+  async assistantStatus(){return this.request<{enabled:boolean}>('/native/assistant')}
+  async previewAI(input:AssistantPreviewInput){return this.request<AssistantPreview>('/native/assistant/preview','POST',input)}
+  async createAI(input:{content:DiagramContent;requestId:string;workspaceGroupId?:string|null;taskName?:string}){return this.request<NativeRecord>('/native/ai/diagrams','POST',input)}
+  async patchAI(id:string,input:{operations:DiagramOperation[];expectedRevision:number;requestId:string;editIntent?:'structure'|'wording'|'annotation'}){return this.request<NativeRecord>('/native/ai/diagrams/'+encodeURIComponent(id)+'/content-patch','POST',input)}
   async importBusiness(input:NativeImportRequest){return this.request<NativeDrawingRecord>('/native/imports','POST',input)}
   async previewImport(input:NativeImportRequest){return this.request<NativeImportPreview>('/native/imports/preview','POST',input)}
   async groups(){return this.request<{groups:Array<{id:string;name:string;revision?:number;parentId?:string|null}>}>('/native/groups')}
   async organization(path:string,method:string,input?:unknown){return this.request<unknown>('/native'+path,method,input)}
   async trash(){return this.request<{diagrams:import('./sidebar-adapter').SidebarTrash[]}>('/native/trash')}
-  async patchContent(id:string,input:{operations:unknown[];expectedRevision:number;requestId:string}){return this.request<NativeRecord>('/native/diagrams/'+encodeURIComponent(id)+'/content-patch','POST',input)}
+  async restoreContent(id:string,input:{sourceRevision:number;expectedRevision:number;requestId:string}){return this.request<NativeRecord>('/native/diagrams/'+encodeURIComponent(id)+'/content-restore','POST',input)}
+  async patchContent(id:string,input:{operations:unknown[];expectedRevision:number;requestId:string}){return this.request<NativeDrawingRecord>('/native/diagrams/'+encodeURIComponent(id)+'/content-patch','POST',input)}
   async mapCanvas(id:string,input:{mapping:import('../engine/types').NativeBusinessMapping;expectedRevision:number;requestId:string}){return this.request<NativeRecord>('/native/diagrams/'+encodeURIComponent(id)+'/business-mapping','POST',input)}
   async canvasMappingCells(id:string){return this.request<{id:string;title:string;revision:number;enabled:boolean;cells:import('../engine/types').NativeCanvasCell[]}>('/native/diagrams/'+encodeURIComponent(id)+'/business-mapping')}
   async previewCanvasMapping(id:string,input:{mapping:import('../engine/types').NativeBusinessMapping;expectedRevision:number}){return this.request<{revision:number;kind:import('../core/model').DiagramKind;nodes:number;edges:number;quality:NonNullable<NativeRecord['quality']>}>('/native/diagrams/'+encodeURIComponent(id)+'/business-mapping/preview','POST',input)}
@@ -53,6 +62,15 @@ export class NativeClient implements NativeTransport {
   async configureRendering(id:string,input:{rendering:{relayout?:true;reroute?:true;orientation?:'vertical'|'horizontal'};expectedRevision:number;requestId:string}){return this.request<NativeRecord>('/native/diagrams/'+encodeURIComponent(id)+'/rendering','POST',input)}
   async previewRendering(id:string,input:Omit<Parameters<NativeClient['configureRendering']>[1],'requestId'>){return this.request<NativeRecord['document']>('/native/diagrams/'+encodeURIComponent(id)+'/rendering/preview','POST',input)}
   async restoreRendering(id:string,input:{sourceRevision:number;expectedRevision:number;requestId:string}){return this.request<NativeRecord>('/native/diagrams/'+encodeURIComponent(id)+'/rendering/restore','POST',input)}
+  async exportSource(id:string,input:{expectedRevision:number;format:'drawio'|'json'|'project.json'}){return this.request<{filename:string;mediaType:string;contents:string}>('/native/diagrams/'+encodeURIComponent(id)+'/exports/source','POST',input)}
+  async exportFile(jobId:string,format:'png'|'svg'){
+    if(this.bootstrap)await this.browserSession()
+    const send=()=>this.fetcher(this.base+'/studio-api/native/exports/'+encodeURIComponent(jobId)+'/files/'+format,{cache:'no-store',credentials:'same-origin',redirect:'error',headers:{...(this.expectedDataRootId?{'X-FlyMind-DataRoot-Id':this.expectedDataRootId}:{}),...(this.token?{Authorization:'Bearer '+this.token}:{})}})
+    let response:Response
+    try{response=await send();if(response.status===401&&this.bootstrap){this.session=undefined;await this.browserSession();response=await send()}}catch(error){throw new NativeApiError((error as Error)?.message||'下载失败',0,'NETWORK_ERROR')}
+    if(!response.ok){let value:any;try{value=await response.json()}catch{};throw new NativeApiError(value?.error||'下载失败',response.status,value?.code||'EXPORT_DOWNLOAD_FAILED')}
+    return response.blob()
+  }
   async createExport(id:string,input:{expectedRevision:number;requestId:string;options?:NativeExportOptions}){return this.request<NativeExportJob>('/native/diagrams/'+encodeURIComponent(id)+'/exports','POST',input)}
   async exportJob(id:string){return this.request<NativeExportJob>('/native/exports/'+encodeURIComponent(id))}
   async retryExport(id:string,input:{requestId:string}){return this.request<NativeExportJob>('/native/exports/'+encodeURIComponent(id)+'/retry','POST',input)}

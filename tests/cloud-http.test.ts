@@ -72,6 +72,14 @@ async function setup(renderer?:NativeExportRenderer,maxQueuedTeams=4,identity?:i
  return {root,cloud,request,team,health,close,calls,revoked,base}
 }
 
+test('assistant status and preview require cloud write permission, including route aliases',async()=>{
+ const s=await setup();try{
+  for(const path of ['/native/assistant','/native/assistant/','/native/ASSISTANT']){const r=await s.request(s.team('team-a',path),{token:tokens.viewer});assert.equal(r.status,403)}
+  const r=await s.request(s.team('team-a','/native/assistant/preview'),{method:'POST',token:tokens.viewer,body:{prompt:'测试',kind:'mindmap'}});assert.equal(r.status,403)
+  const editor=await s.request(s.team('team-a','/native/assistant'),{token:tokens.alice});assert.equal(editor.status,200);assert.equal(typeof (await editor.json()).enabled,'boolean')
+ }finally{await s.close()}
+})
+
 test('cloud registration requires exact same origin even with Bearer and validates strict bounded input before forwarding',async()=>{
  const s=await setup();try{
   const path='/cloud-api/auth/register',body={phone:'13800000000',password:'easy12'}
@@ -345,4 +353,28 @@ test('export quiesce finishes only current job and fresh pool resumes untouched 
   const deadline=Date.now()+3000;do{second=(await prepared.workspace.store.getNativeExport(prepared.second.id)).job;if(second.status==='failed')break;await new Promise(r=>setTimeout(r,20))}while(Date.now()<deadline)
   assert.equal(second.status,'failed');assert.equal(second.attempts,1,'recovered without request/reserve/poll kick')
  }finally{release();await pool.close();await resumed?.close();registry.close();assert.ok(resolve(root).startsWith(resolve(tmpdir())+sep)&&root.includes('flymind-cloud-quiesce-'));await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100})}
+})
+
+test('viewer source download checks export permission and revision without a renderer',async()=>{
+ const s=await setup();try{
+  const h=await s.health(),content=businessContent('flowchart','source-download')
+  let response=await s.request(s.team('team-a','/native/diagrams'),{token:tokens.alice,rootId:h.dataRootId,method:'POST',body:{content,requestId:'source-create'}});assert.equal(response.status,201)
+  const path=s.team('team-a','/native/diagrams/source-download/exports/source')
+  response=await s.request(path,{token:tokens.viewer,rootId:h.dataRootId,method:'POST',body:{format:'json',expectedRevision:1}});assert.equal(response.status,200,await response.clone().text());const file=await response.json() as any;assert.deepEqual(JSON.parse(file.contents),content)
+  response=await s.request(path,{token:tokens.viewer,rootId:h.dataRootId,method:'POST',body:{format:'drawio',expectedRevision:2}});assert.equal(response.status,409)
+  response=await s.request(path,{rootId:h.dataRootId,method:'POST',body:{format:'drawio',expectedRevision:1}});assert.equal(response.status,401)
+ }finally{await s.close()}
+})
+
+test('content restore requires editor permission and preserves revision/idempotence guards',async()=>{
+ const s=await setup();try{
+  const h=await s.health(),content=businessContent('flowchart','restore-cloud'),base=s.team('team-a','/native/diagrams/restore-cloud')
+  let r=await s.request(s.team('team-a','/native/diagrams'),{token:tokens.alice,rootId:h.dataRootId,method:'POST',body:{content,requestId:'restore-create'}});assert.equal(r.status,201)
+  r=await s.request(base+'/content-patch',{token:tokens.alice,rootId:h.dataRootId,method:'POST',body:{operations:[{op:'set_title',title:'修改标题'}],expectedRevision:1,requestId:'restore-edit'}});assert.equal(r.status,200)
+  const body={sourceRevision:1,expectedRevision:2,requestId:'restore-undo'}
+  r=await s.request(base+'/content-restore',{token:tokens.viewer,rootId:h.dataRootId,method:'POST',body});assert.equal(r.status,403)
+  r=await s.request(base+'/content-restore',{token:tokens.alice,rootId:'wrong-root',method:'POST',body});assert.equal(r.status,409)
+  for(let i=0;i<2;i++){r=await s.request(base+'/content-restore',{token:tokens.alice,rootId:h.dataRootId,method:'POST',body});assert.equal(r.status,200,await r.clone().text());const value=await r.json() as any;assert.equal(value.revision,3);assert.equal(value.document.content.title,content.title)}
+  r=await s.request(base+'/content-restore',{token:tokens.alice,rootId:h.dataRootId,method:'POST',body:{...body,requestId:'restore-stale'}});assert.equal(r.status,409);assert.equal((await r.json() as any).code,'REVISION_CONFLICT')
+ }finally{await s.close()}
 })

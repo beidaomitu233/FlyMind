@@ -3,16 +3,75 @@ import assert from 'node:assert/strict'
 import {businessContent} from './fixtures/native-business'
 import {compileDrawio,patchDrawio,projectDrawio} from '../src/drawing/engine/drawio'
 import {createDrawingProject} from '../src/drawing/engine/project'
-import {parseNative,serialize,attr} from '../src/drawing/engine/drawio/xml'
+import {parseNative,serialize,attr,children,element} from '../src/drawing/engine/drawio/xml'
 import {mainEntry,box,setBox,styleValue,cellSignature,appendObject} from '../src/drawing/engine/drawio/state'
 import {absoluteRouteBox,inspectNativeLayout} from '../src/drawing/engine/drawio/routing'
 import {assertNoWorseLocalLayout} from '../src/drawing/engine/drawio/local-layout'
+import {blankDocument} from '../src/drawing/core/samples'
+import {extractContent} from '../src/drawing/core/layers'
+import {validateDrawingProject} from '../src/drawing/engine/project'
 import type {DiagramContent,DiagramKind} from '../src/drawing/core/model'
 import type {DrawingProjectV3,DrawioEngineDocument} from '../src/drawing/engine/types'
 const project=async(kind:DiagramKind,orientation?:'vertical'|'horizontal')=>{const content=businessContent(kind,'incremental-'+kind);return createDrawingProject(content,await compileDrawio(content,{preferences:orientation?{orientation}:{}}),{preferences:orientation?{orientation}:{},createdAt:1,updatedAt:1})}
 const adopt=async(base:DrawingProjectV3,engine:DrawioEngineDocument)=>({...base,content:(await projectDrawio(engine.xml)).content,rendering:{...base.rendering,engine}})
 const nodeSnapshot=(base:DrawingProjectV3)=>{const n=parseNative(base.rendering.engine.xml);return new Map(base.content.nodes.map(node=>[node.id,cellSignature(mainEntry(n,'node',node.id))]))}
 const unchanged=(before:Map<string,string>,after:ReturnType<typeof parseNative>,except:string[]=[])=>{for(const [id,signature]of before)if(!except.includes(id))assert.equal(cellSignature(mainEntry(after,'node',id)),signature,id)}
+
+const blank=async(kind:DiagramKind)=>{const content=extractContent(blankDocument(kind)),engine=await compileDrawio(content);return createDrawingProject(content,engine,{createdAt:1,updatedAt:1})}
+test('blank architecture balances default modules and aligned bands through repeated save and reopen',async()=>{
+ let base=await blank('architecture');const initial=parseNative(base.rendering.engine.xml),group=base.content.groups[0].id,source=structuredClone(base.content.nodes[0]),otherLayers=base.content.groups.slice(1).map(g=>[g.id,cellSignature(mainEntry(initial,'layer',g.id))] as const)
+ assert.ok(box(mainEntry(initial,'layer',group)).width<=800,'简单默认图不应使用超宽空白画布')
+ for(let i=0;i<5;i++){
+  const before=parseNative(base.rendering.engine.xml),node={id:'added-'+i,kind:'module' as const,label:'新增模块'+i,groupId:group}
+  base=await adopt(base,await patchDrawio(base,[{op:'add_node',node}]));base=await validateDrawingProject(JSON.parse(JSON.stringify(base)));const after=parseNative(base.rendering.engine.xml)
+  assertNoWorseLocalLayout(before,after);assert.deepEqual(base.content.nodes[0],source)
+  if(i===0)for(const [id,signature]of otherLayers)assert.equal(cellSignature(mainEntry(after,'layer',id)),signature)
+  const widths=base.content.nodes.map(node=>box(mainEntry(after,'node',node.id)).width);assert.ok(Math.max(...widths)-Math.min(...widths)<1,'纯默认模块应等宽')
+  const band=box(mainEntry(after,'layer',group)),title=[...after.cells.values()].find(e=>attr(e.object,'fmType')==='decoration'&&attr(e.object,'fmRole')==='title')!;assert.equal(box(title).x+box(title).width,band.x+band.width)
+  for(const layer of base.content.groups)assert.equal(box(mainEntry(after,'layer',layer.id)).x+box(mainEntry(after,'layer',layer.id)).width,band.x+band.width)
+  assert.equal((await projectDrawio(base.rendering.engine.xml)).content.nodes.length,i+2)
+ }
+ assert.ok(box(mainEntry(parseNative(base.rendering.engine.xml),'layer',group)).width<=1900)
+})
+
+test('a manually moved and styled module remains unchanged when its unlocked band can expand safely',async()=>{
+ const base=await blank('architecture'),n=parseNative(base.rendering.engine.xml),id=base.content.nodes[0].id,entry=mainEntry(n,'node',id),layer=mainEntry(n,'layer',base.content.groups[0].id)
+ setBox(entry,{x:box(entry).x+3});entry.cell.setAttribute('style',attr(entry.cell,'style')+';strokeWidth=3;')
+ const original=cellSignature(entry),projected=await projectDrawio(serialize(n.document));base.content=projected.content;base.rendering.engine={...base.rendering.engine,xml:serialize(n.document),contentHash:projected.contentHash}
+ const engine=await patchDrawio(base,[{op:'add_node',node:{id:'manual-new',kind:'module',label:'新增模块',groupId:base.content.groups[0].id}}]),after=parseNative(engine.xml)
+ assert.equal(cellSignature(mainEntry(after,'node',id)),original);assert.ok(box(mainEntry(after,'layer',base.content.groups[0].id)).width>box(layer).width);assertNoWorseLocalLayout(n,after)
+})
+
+test('architecture band growth keeps an existing cross-layer route and its labels unchanged',async()=>{
+ const base=await project('architecture'),n=parseNative(base.rendering.engine.xml),entry=mainEntry(n,'node','entry'),edge=mainEntry(n,'edge','call')
+ entry.cell.setAttribute('style',attr(entry.cell,'style')+';strokeWidth=3;');const nodeSignature=cellSignature(entry),edgeSignature=cellSignature(edge),children=new Map([...n.cells.values()].filter(e=>attr(e.cell,'parent')===edge.id).map(e=>[e.id,cellSignature(e)]))
+ const projected=await projectDrawio(serialize(n.document));base.content=projected.content;base.rendering.engine={...base.rendering.engine,xml:serialize(n.document),contentHash:projected.contentHash}
+ const after=parseNative((await patchDrawio(base,[{op:'add_node',node:{id:'manual-edge-new',kind:'module',label:'资料服务',groupId:'app'}}])).xml)
+ assert.equal(cellSignature(mainEntry(after,'node','entry')),nodeSignature);assert.equal(cellSignature(mainEntry(after,'edge','call')),edgeSignature);for(const [id,signature]of children)assert.equal(cellSignature(after.cells.get(id)!),signature);assertNoWorseLocalLayout(n,after)
+})
+
+test('architecture growth refuses to cover an external manually placed shape',async()=>{
+ const base=await blank('architecture'),n=parseNative(base.rendering.engine.xml),layer=mainEntry(n,'layer',base.content.groups[0].id),b=box(layer)
+ appendObject(n,'manual-wall','人工形状',{fmType:'decoration',fmRole:'custom'},{vertex:1,parent:'1',style:'shape=rectangle;fillColor=#ffffff;'},{x:b.x+b.width,y:b.y,width:10000,height:b.height})
+ const projected=await projectDrawio(serialize(n.document));base.content=projected.content;base.rendering.engine={...base.rendering.engine,xml:serialize(n.document),contentHash:projected.contentHash};const before=base.rendering.engine.xml
+ await assert.rejects(patchDrawio(base,[{op:'add_node',node:{id:'blocked',kind:'module',label:'新增模块',groupId:base.content.groups[0].id}}]),/LOCAL_CONTAINER_NO_SPACE/);assert.equal(base.rendering.engine.xml,before)
+})
+
+test('architecture growth does not absorb a manually routed cross-layer edge',async()=>{
+ const base=await project('architecture'),n=parseNative(base.rendering.engine.xml),layer=mainEntry(n,'layer','app'),edge=mainEntry(n,'edge','call'),bounds=box(layer),geometry=children(edge.cell,'mxGeometry')[0]
+ for(const existing of children(geometry,'Array'))geometry.removeChild(existing)
+ const points=element(n.document,'Array',{as:'points'});points.appendChild(element(n.document,'mxPoint',{x:bounds.x+bounds.width+90,y:bounds.y+30}));points.appendChild(element(n.document,'mxPoint',{x:bounds.x+bounds.width+90,y:bounds.y+300}));geometry.appendChild(points);edge.cell.setAttribute('style',attr(edge.cell,'style')+';noEdgeStyle=1;')
+ const projected=await projectDrawio(serialize(n.document));base.content=projected.content;base.rendering.engine={...base.rendering.engine,xml:serialize(n.document),contentHash:projected.contentHash};const before=base.rendering.engine.xml
+ await assert.rejects(patchDrawio(base,[{op:'add_node',node:{id:'blocked-route',kind:'module',label:'新增模块',groupId:'app'}}]),/LOCAL_CONTAINER_NO_SPACE/);assert.equal(base.rendering.engine.xml,before)
+})
+
+for(const kind of ['technical','dataflow'] as const)test(`blank ${kind} supports repeated independent additions and editable roundtrip`,async()=>{
+ let base=await blank(kind);for(let i=0;i<4;i++){
+  const before=parseNative(base.rendering.engine.xml),node=kind==='technical'?{id:'new-'+i,kind:'module' as const,label:'新增组件'+i,technology:'service',groupId:base.content.groups[0].id}:{id:'new-'+i,kind:'card' as const,label:'数据卡片'+i}
+  base=await adopt(base,await patchDrawio(base,[{op:'add_node',node}]));base=await validateDrawingProject(JSON.parse(JSON.stringify(base)));const after=parseNative(base.rendering.engine.xml)
+  assertNoWorseLocalLayout(before,after);assert.equal((await projectDrawio(base.rendering.engine.xml)).content.nodes.length,i+2)
+ }
+})
 
 for(const orientation of ['vertical','horizontal']as const)test(`technical ${orientation}: root additions avoid nested shapes/titles and share fresh styles without changing human objects`,async()=>{
  const base=await project('technical',orientation),original=base.rendering.engine.xml,n=parseNative(original),owner=mainEntry(n,'node','entry'),icon=n.cells.get(owner.id+':technology-icon')!

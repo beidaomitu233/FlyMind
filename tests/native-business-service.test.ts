@@ -69,3 +69,49 @@ test('layout preview is read-only and history restores exact settings with revis
   await assert.rejects(s.service.restoreRendering(content.id,{sourceRevision:1,expectedRevision:changed.revision,requestId:'layout-old-content'},s.identity),(e:any)=>e.code==='LAYOUT_HISTORY_CHANGED')
  }finally{await cleanup(s.root)}
 })
+
+test('content restore creates guarded immutable undo and redo revisions with exact replay',async()=>{
+ const s=await workspace();try{
+  const content=businessContent('flowchart','content-history')
+  const original=await s.service.create({content,requestId:'history-create'},s.identity)
+  const edited=await s.service.patchContent(content.id,{expectedRevision:1,requestId:'history-edit',operations:[{op:'update_node',id:'task',changes:{label:'修改后的内容'}}]},s.identity)
+  const request={sourceRevision:1,expectedRevision:2,requestId:'content-undo'}
+  const undone=await s.service.restoreContent(content.id,request,s.identity)
+  assert.equal(undone.revision,3);assert.deepEqual(undone.document.content,original.document.content);assert.deepEqual(undone.document.rendering,original.document.rendering);assert.equal(undone.document.createdAt,original.document.createdAt)
+  assert.deepEqual(await s.service.restoreContent(content.id,request,s.identity),undone)
+  await assert.rejects(s.service.restoreContent(content.id,{...request,sourceRevision:2},s.identity),(e:any)=>e.code==='IDEMPOTENCY_KEY_REUSED')
+  const redone=await s.service.restoreContent(content.id,{sourceRevision:2,expectedRevision:3,requestId:'content-redo'},s.identity)
+  assert.equal(redone.revision,4);assert.deepEqual(redone.document.content,edited.document.content);assert.deepEqual(redone.document.rendering,edited.document.rendering)
+  await assert.rejects(s.service.restoreContent(content.id,{sourceRevision:1,expectedRevision:3,requestId:'content-stale'},s.identity),(e:any)=>e.code==='REVISION_CONFLICT')
+  await assert.rejects(s.service.restoreContent(content.id,{sourceRevision:999,expectedRevision:4,requestId:'content-missing'},s.identity),(e:any)=>e.code==='REVISION_NOT_FOUND')
+  await assert.rejects(s.service.restoreContent(content.id,{sourceRevision:1,expectedRevision:4,requestId:'content-wrong-root'},'wrong'),(e:any)=>e.code==='WORKSPACE_MISMATCH')
+  await assert.rejects(s.service.restoreContent(content.id,{sourceRevision:1,expectedRevision:4,requestId:'content-no-root'}),(e:any)=>e.code==='WORKSPACE_MISMATCH')
+  const history=s.store.getNativeDrawingRevision.bind(s.store)
+  ;(s.store as any).getNativeDrawingRevision=async(...args:Parameters<typeof history>)=>{const result=await history(...args);if('content'in result.document)result.document.content.kind='mindmap';return result}
+  await assert.rejects(s.service.restoreContent(content.id,{sourceRevision:1,expectedRevision:4,requestId:'content-wrong-kind'},s.identity),(e:any)=>e.code==='CONTENT_HISTORY_MISMATCH')
+  ;(s.store as any).getNativeDrawingRevision=history
+  const events=await s.store.listActivity({diagramId:content.id,action:'content-restore'},s.identity);assert.equal(events.items.length,2);assert.deepEqual(events.items.map(e=>[e.fromRevision,e.toRevision]),[[3,4],[2,3]])
+  await s.store.delete(content.id,4,s.identity)
+  await assert.rejects(s.service.restoreContent(content.id,request,s.identity),(e:any)=>e.status===410)
+ }finally{await cleanup(s.root)}
+})
+
+test('content restore loses the CAS race to newer edits without overwriting them',async()=>{
+ const s=await workspace();try{
+  const content=businessContent('flowchart','restore-race');await s.service.create({content,requestId:'race-create'},s.identity)
+  await s.service.patchContent(content.id,{expectedRevision:1,requestId:'race-first',operations:[{op:'set_title',title:'第一次修改'}]},s.identity)
+  const read=s.store.getNativeDrawingRevision.bind(s.store)
+  ;(s.store as any).getNativeDrawingRevision=async(...args:Parameters<typeof read>)=>{const source=await read(...args);await s.service.patchContent(content.id,{expectedRevision:2,requestId:'race-concurrent',operations:[{op:'set_title',title:'并发修改'}]},s.identity);return source}
+  await assert.rejects(s.service.restoreContent(content.id,{sourceRevision:1,expectedRevision:2,requestId:'race-restore'},s.identity),(e:any)=>e.code==='REVISION_CONFLICT')
+  const current=await s.service.get(content.id);assert.equal(current.revision,3);assert.equal(current.document.content.title,'并发修改')
+ }finally{await cleanup(s.root)}
+})
+
+test('native client sends content restore through the bound workspace',async()=>{
+ const {NativeClient}=await import('../src/drawing/services/native-client')
+ let captured:{url:string;init:RequestInit}|undefined
+ const fetcher:typeof fetch=async(input,init)=>{captured={url:String(input),init:init!};return new Response(JSON.stringify({format:3,revision:3}),{status:200,headers:{'Content-Type':'application/json'}})}
+ const client=new NativeClient('/team',{fetch:fetcher,expectedDataRootId:'workspace-id',bootstrapSession:false})
+ const input={sourceRevision:1,expectedRevision:2,requestId:'restore-client'};await client.restoreContent('test-diagram',input)
+ assert.equal(captured?.url,'/team/studio-api/native/diagrams/test-diagram/content-restore');assert.equal(captured?.init.method,'POST');assert.deepEqual(JSON.parse(String(captured?.init.body)),input);assert.equal((captured?.init.headers as Record<string,string>)['X-FlyMind-DataRoot-Id'],'workspace-id')
+})

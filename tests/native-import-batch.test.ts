@@ -4,6 +4,8 @@ import {mkdtemp,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join,resolve,sep} from 'node:path'
 import Database from 'better-sqlite3'
+import {deflateRawSync} from 'node:zlib'
+import {zipSync,strToU8} from 'fflate'
 import {DiagramStore} from '../server/store'
 import {NativeDiagramService} from '../server/application/native-diagrams'
 import {NativeImportService} from '../server/application/native-imports'
@@ -124,4 +126,33 @@ test('one actual project/content/drawio export set shares authoritative fingerpr
  const before=count(s.store,'diagrams'),results=[];for(const input of [full,plain,drawio])results.push(await s.imports.commitItem(input,s.root))
  assert.equal(count(s.store,'diagrams'),before+1);assert.deepEqual(results.map(r=>r.status),['imported','duplicate','duplicate']);assert.equal(new Set(results.map(r=>nativeIdentity(r.record.document).id)).size,1)
  }finally{await cleanup(s.dir)}
+})
+
+test('compressed draw.io imports as an editable canvas, saves, reopens and deduplicates',async()=>{
+ const xml='<mxfile><diagram name="Page"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="a" value="Before" vertex="1" parent="1"><mxGeometry x="10" y="10" width="100" height="60" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>'
+ const model=xml.match(/<mxGraphModel>[\s\S]*<\/mxGraphModel>/)![0],packed=deflateRawSync(Buffer.from(encodeURIComponent(model))).toString('base64'),source={format:'drawio',data:Buffer.from(`<mxfile><diagram name="Page">${packed}</diagram></mxfile>`).toString('base64'),title:'压缩图'}
+ const s=await setup();try{
+  const input={batchId:'compressed',itemId:'source',requestId:'r1',source,target:{groupId:null}},preview=await s.imports.previewItem(input,s.root)
+  assert.equal(preview.supported,true);assert.equal(preview.mode,'canvas-only')
+  const imported=await s.imports.commitItem(input,s.root),id=nativeIdentity(imported.record.document).id
+  const saved=await s.native.saveEditor(id,{xml:imported.record.document.rendering.engine.xml.replace('Before','After'),expectedRevision:1,requestId:'edit'},s.root)
+  assert.equal(saved.revision,2);assert.match((await s.native.getDrawing(id)).document.rendering.engine.xml,/After/)
+  const again=await s.imports.commitItem({...input,batchId:'another',itemId:'again',requestId:'r2'},s.root);assert.equal(again.status,'duplicate');assert.equal(nativeIdentity(again.record.document).id,id)
+  const bad={...input,batchId:'bad',source:{...source,data:Buffer.from('<mxfile><diagram>AAAA</diagram></mxfile>').toString('base64')}}
+  await assert.rejects(s.imports.previewItem(bad,s.root),(e:any)=>e.code==='IMPORT_NATIVE_INVALID')
+  const huge=deflateRawSync(Buffer.from('a'.repeat(4_000_001))).toString('base64')
+  await assert.rejects(s.imports.previewItem({...bad,source:{...source,data:Buffer.from(`<mxfile><diagram>${huge}</diagram></mxfile>`).toString('base64')}},s.root),(e:any)=>e.code==='IMPORT_NATIVE_INVALID')
+ }finally{await cleanup(s.dir)}
+})
+
+test('Markdown and modern XMind produce editable topic trees with explicit unsupported cases',async()=>{
+ const md=await identifyImportCandidates([file('plan.md','# 计划\n## 设计\n- 页面\n  - 交互\n## 开发')])
+ const decoded=JSON.parse(Buffer.from(md[0].data!,'base64').toString('utf8'));assert.equal(decoded.kind,'mindmap');assert.deepEqual(decoded.nodes.map((n:any)=>[n.label,n.parentId]),[['计划',undefined],['设计','topic_0'],['页面','topic_1'],['交互','topic_2'],['开发','topic_0']])
+ const zip=zipSync({'content.json':strToU8(JSON.stringify([{rootTopic:{title:'中心',children:{attached:[{title:'分支'}]}}}]))})
+ const input={file:{name:'map.xmind',size:zip.length,arrayBuffer:async()=>Uint8Array.from(zip).buffer},path:'map.xmind'}
+ const [row]=await identifyImportCandidates([input]),xmind=JSON.parse(Buffer.from(row.data!,'base64').toString('utf8'));assert.deepEqual(xmind.nodes.map((n:any)=>[n.label,n.parentId]),[['中心',undefined],['分支','topic_0']])
+ const s=await setup();try{const result=await s.imports.commitItem({batchId:'outline',itemId:'xmind',requestId:'outline',source:{format:'content',data:row.data!},target:{groupId:null}},s.root);assert.equal((result.record.document as any).content.nodes[1].parentId,'topic_0')}finally{await cleanup(s.dir)}
+ const invalid=await identifyImportCandidates([file('notes.md','# 标题\n正文')]);assert.equal(invalid[0].status,'unsupported');assert.match(invalid[0].reason!,/仅支持/)
+ const multi=zipSync({'content.json':strToU8(JSON.stringify([{rootTopic:{title:'一'}},{rootTopic:{title:'二'}}]))})
+ const [multiRow]=await identifyImportCandidates([{file:{name:'multi.xmind',size:multi.length,arrayBuffer:async()=>Uint8Array.from(multi).buffer},path:'multi.xmind'}]);assert.equal(multiRow.status,'unsupported');assert.match(multiRow.reason!,/单张/)
 })

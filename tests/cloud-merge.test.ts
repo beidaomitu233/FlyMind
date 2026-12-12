@@ -30,6 +30,14 @@ test('independent nodes merge, identical edits commute and the two source snapsh
   assert.equal((await labels(local))[1],content.nodes[1].label)
   assert.deepEqual(await labels(mergeNativeSnapshots(base,local,local)),await labels(local))
 })
+test('editor A4 defaults do not create revisions, explicit paper edits remain significant',()=>{
+ const clean=edit(base,n=>{for(const name of ['pageScale','pageWidth','pageHeight','fold'])n.model.removeAttribute(name)})
+ const defaultPaper=edit(clean,n=>{for(const [key,value] of Object.entries({pageScale:'1',pageWidth:'827',pageHeight:'1169',fold:'1'}))n.model.setAttribute(key,value)})
+ assert.equal(sameNativeState(clean,defaultPaper),true)
+ for(const [key,value] of Object.entries({pageScale:'1.5',pageWidth:'1024',pageHeight:'900',fold:'0'})){
+   assert.equal(sameNativeState(clean,edit(defaultPaper,n=>n.model.setAttribute(key,value))),false)
+ }
+})
 test('same label and delete versus edit produce explicit conflicts, not silent overwrite',()=>{
   assert.throws(()=>mergeNativeSnapshots(base,label(base,nodeIds[0],'甲'),label(base,nodeIds[0],'乙')),error=>error instanceof CollaborationMergeError&&error.conflicts.some(c=>c.field==='metadata:label'))
   const deleted=edit(base,n=>{const item=business(n,nodeIds[0]);n.root.removeChild(item.object);for(const e of n.cells.values())if(attr(e.cell,'source')===item.id||attr(e.cell,'target')===item.id)n.root.removeChild(e.object)})

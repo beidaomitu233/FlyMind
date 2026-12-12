@@ -1,3 +1,4 @@
+import {markdownOutline,xmindOutline} from './import-outline'
 /** Browser-only selection/scanning. Server previews remain authoritative for structure and XML. */
 export const MAX_IMPORT_SCAN_ENTRIES=500
 export const MAX_IMPORT_BATCH_SOURCES=150
@@ -39,16 +40,17 @@ export async function identifyImportCandidates(selection:ImportSelection[]):Prom
  for(const selected of selection){
   const path=importRelativePath(selected.path),file=selected.file,extension=path.toLowerCase(),row:ImportCandidate={itemId:'',path,name:file.name,status:'unsupported'}
   rows.push(row)
-  if(!/\.(json|drawio|xml)$/.test(extension)){row.itemId='unsupported_'+rows.length;row.reason=/\.(png|svg)$/.test(extension)?'伴随图片不另建图；仅图片不能还原节点':'不支持此文件格式';continue}
+  if(!/\.(json|drawio|xml|md|markdown|xmind)$/.test(extension)){row.itemId='unsupported_'+rows.length;row.reason=/\.(png|svg)$/.test(extension)?'伴随图片不另建图；仅图片不能还原节点':'不支持此文件格式';continue}
   if(file.size>MAX_IMPORT_FILE_BYTES){row.itemId='unsupported_'+rows.length;row.reason='单源超过2,500,000字节';continue}
   const bytes=new Uint8Array(await file.arrayBuffer());bytesTotal+=bytes.length
   if(bytes.length!==file.size||bytes.length>MAX_IMPORT_FILE_BYTES||bytesTotal>MAX_IMPORT_BATCH_BYTES)throw new Error(`导入来源大小变化或合计超过${Math.floor(MAX_IMPORT_BATCH_BYTES/1_000_000)}MB`)
   const digest=await sha(bytes);row.itemId='item_'+await sha(new TextEncoder().encode(path+'\n'+digest))
-  let text:string;try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes)}catch{row.reason='仅接受UTF-8来源';continue}
   const duplicate=seen.get(digest)
   if(duplicate){row.status='duplicate';row.preferredItemId=duplicate.itemId;row.reason='相同来源字节';continue}
   try{
-   if(/\.(drawio|xml)$/.test(extension)){if(!text.trimStart().startsWith('<'))throw Error('不是XML来源');row.format='drawio'}
+   let text='';if(!/\.xmind$/.test(extension)){try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes)}catch{throw Error('仅接受UTF-8来源')}}
+   if(/\.(md|markdown|xmind)$/.test(extension)){const content=/\.xmind$/.test(extension)?xmindOutline(bytes,digest):markdownOutline(text,file.name,digest);row.format='content';row.sourceId=content.id;row.data=base64(new TextEncoder().encode(JSON.stringify(content)))}
+   else if(/\.(drawio|xml)$/.test(extension)){if(!text.trimStart().startsWith('<'))throw Error('不是XML来源');row.format='drawio'}
    else {const value=JSON.parse(text) as {schemaVersion?:number;id?:string;content?:{id?:string};rendering?:unknown;mode?:string}
     if(value.schemaVersion===1&&typeof value.id==='string'){row.format='content';row.sourceId=value.id}
     else if([2,3].includes(value.schemaVersion??0)&&(typeof value.content?.id==='string'||value.mode==='canvas-only'&&typeof value.id==='string')){row.format='project';row.sourceId=value.content?.id??value.id}
@@ -57,7 +59,7 @@ export async function identifyImportCandidates(selection:ImportSelection[]):Prom
      const list=business.get(row.sourceId!)??[];list.push({row,content:stable(row.format==='content'?value:value.content),...(row.format==='project'?{render:stable(value.rendering)}:{})});business.set(row.sourceId!,list)
     }
    }
-   row.data=base64(bytes);row.status='ready';seen.set(digest,row)
+   row.data??=base64(bytes);row.status='ready';seen.set(digest,row)
   }catch(e){row.reason=e instanceof Error?e.message:String(e)}
  }
  for(const list of business.values()){

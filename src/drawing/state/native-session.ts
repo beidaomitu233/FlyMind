@@ -42,17 +42,19 @@ export class NativeSaveSession {
   private acknowledgedPending:NativePendingSave|undefined
   private reconcileBlocked=false
   private comparison:{a:string;b:string;equal:boolean}|undefined
+  readonly initialContent
+  readonly initialOrientation
   private constructor(private readonly options:NativeSessionOptions,record:NativeDrawingRecord,draft?:NativeDraft){
+    this.initialContent='mode' in record.document ? undefined : record.document.content
+    this.initialOrientation='mode' in record.document ? undefined : record.document.rendering.preferences?.orientation
     this.dataRootId=options.dataRootId;this.diagramId=options.diagramId;this.sessionId=draft?.sessionId||options.sessionId||uuid()
     this.baseRevision=draft?.baseRevision??record.revision
     this.latestXML=draft?.latestXML??record.document.rendering.engine.xml
     this.acknowledgedXML=draft?.acknowledgedXML??this.latestXML
     if(draft){this.latestSeq=draft.latestSeq;this.acknowledgedSeq=draft.acknowledgedSeq;this.inflight=structuredClone(draft.inflight);this.acknowledgedPending=structuredClone(draft.acknowledgedPending);this.reconcileBlocked=draft.reconcileBlocked??false;this.generation=draft.generation+1;this.journalVersion=draft.journalVersion+1;this.backedUp=false;this.status=this.reconcileBlocked?'conflict':this.inflight?'offline':this.dirty?'dirty':'ready';if(this.reconcileBlocked)this.error=new NativeApiError('已提交内容尚未完成协同重基，请保留草稿',409,'COLLABORATION_RECONCILE_BLOCKED',this.baseRevision)}
   }
-  static async open(options:NativeSessionOptions):Promise<NativeSaveSession>{
-    // Both reads are bound to the requested root by the transport. Do not
-    // expose a session until both finish and their independent checks pass.
-    const [health,record]=await Promise.all([options.transport.health(),options.transport.get(options.diagramId)])
+  static async open(options:NativeSessionOptions,created?:NativeDrawingRecord):Promise<NativeSaveSession>{
+    const [health,record]=await Promise.all([options.transport.health(),created??options.transport.get(options.diagramId)])
     if(health.dataRootId!==options.dataRootId)throw new NativeApiError('工作区身份已改变，请保留草稿并重新打开',409,'WORKSPACE_MISMATCH')
     if(!health.capabilities.nativePilot||!health.capabilities.nativeDocumentWrites)throw new NativeApiError('Native pilot 未启用',404,'NATIVE_PILOT_DISABLED')
     checkRecord(record,options.diagramId)
@@ -60,7 +62,7 @@ export class NativeSaveSession {
   }
   private equivalent(a:string,b:string){
     if(a===b)return true
-    if(!this.options.reconcileRecord)return false
+    if(!this.options.reconcileRecord&&(!a.includes('<mxGraphModel')||!b.includes('<mxGraphModel')))return false
     if(this.comparison?.a===a&&this.comparison.b===b)return this.comparison.equal
     let equal=false;try{equal=sameNativeState(a,b)}catch{/* Opaque invalid drafts still compare exactly. */}
     this.comparison={a,b,equal};return equal
@@ -100,7 +102,7 @@ export class NativeSaveSession {
   }
   async edit(xml:string):Promise<void>{
     this.assertOpen();if(typeof xml!=='string')throw new NativeApiError('编辑内容应为 XML 字符串',400,'INVALID_XML')
-    if(xml===this.latestXML){await this.waitForBackup();return}
+    if(xml===this.latestXML||this.latestXML===this.acknowledgedXML&&this.equivalent(xml,this.acknowledgedXML)){await this.waitForBackup();return}
     this.latestXML=xml;this.latestSeq++;this.touch()
     if(!this.reconcileBlocked&&!['conflict','deleted','offline'].includes(this.status)){this.status=this.inflight?'saving':this.dirty?'dirty':'ready';this.error=undefined}
     this.emit();await this.persist()

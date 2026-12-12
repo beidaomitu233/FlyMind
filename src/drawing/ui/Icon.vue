@@ -2,6 +2,11 @@
 <script setup lang="ts">
 withDefaults(defineProps<{name:string;size?:number}>(),{size:18})
 const paths:Record<string,string>={
+  outline:'M8 6h13M8 12h13M8 18h13M3 6h.5M3 12h.5M3 18h.5',
+  links:'M4 3h5v5H4zM15 16h5v5h-5zM6.5 8v4h11v4M15 14l2.5 2.5L20 14',
+  text:'M4 7V4h16v3M12 4v16M9 20h6',
+  sparkles:'M10 3Q11 11 19 12Q11 13 10 21Q9 13 1 12Q9 11 10 3ZM19 2v6M16 5h6M20 17v4M18 19h4',
+  'people-team':'M15 21v-2a6 6 0 0 0-12 0v2M9 11a4 4 0 1 0 0-8 4 4 0 1 0 0 8M16 4a4 4 0 0 1 0 7M17 14q5 1 5 7',
   book:'M12 5v16 M3 3h5a4 4 0 0 1 4 2 4 4 0 0 1 4-2h5v16h-5a4 4 0 0 0-4 2 4 4 0 0 0-4-2H3z',
   sun:'M12 3V1 M12 23v-2 M3 12H1 M23 12h-2 M4.2 4.2l1.4 1.4 M18.4 18.4l1.4 1.4 M4.2 19.8l1.4-1.4 M18.4 5.6l1.4-1.4 M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
   moon:'M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14z',

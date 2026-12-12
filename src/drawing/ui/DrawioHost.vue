@@ -6,9 +6,10 @@ import {applyDrawioAppearance,type DrawioAppearance} from '../engine/drawio-host
 import {applyBrowserFonts} from '../engine/browser-fonts'
 import {hasUncommittedNativeText} from '../engine/drawio-host/editing'
 import {installOrthogonalEditing} from '../engine/drawio-host/orthogonal-editing'
+import {installTopicEditing,type InsertTopicMode,type TopicSelection} from '../engine/drawio-host/topic-editing'
 
 const props=defineProps<{sessionKey:string;initialXML:string;title?:string;appearance?:DrawioAppearance;collaboration?:boolean}>()
-const emit=defineEmits<{ready:[event:HostReady];xml:[event:HostXML];error:[event:HostError];saveRequested:[event:HostSaveRequested];historyRequested:[action:'undo'|'redo'];phase:[event:{sessionKey:string;phase:HostPhase}]}>()
+const emit=defineEmits<{ready:[event:HostReady];xml:[event:HostXML];error:[event:HostError];saveRequested:[event:HostSaveRequested];historyRequested:[action:'undo'|'redo'];selectionChanged:[selection:TopicSelection];phase:[event:{sessionKey:string;phase:HostPhase}]}>()
 // Each binding is immutable until explicit same-workspace loadDocument. Saving never reloads it.
 let initial={sessionKey:props.sessionKey,initialXML:props.initialXML,title:props.title}
 const iframe=ref<HTMLIFrameElement>(),src=ref<string>(),visible=ref(false),loadFailed=ref(false),attempt=ref(0)
@@ -38,7 +39,7 @@ function boot(initializedEngine=false){
   visible.value=false;loadFailed.value=false;cancelReveal()
   try{
     controller=new DrawioHostController({...initial,initializedEngine,browserFonts:true,requireDocumentIdentity:initial.initialXML.includes('fmDocumentId='),collaboration:props.collaboration,origin:window.location.origin,source:()=>iframe.value?.contentWindow,onPhase:phase=>emit('phase',{sessionKey:initial.sessionKey,phase}),
-      post:(data,origin)=>{if(!iframe.value?.contentWindow)throw new Error('编辑器窗口不存在');if(data.startsWith('{"action":"configure",')||data.startsWith('{"action":"load",')){const document=iframe.value.contentDocument;if(document?.head)applyBrowserFonts(document);installOrthogonalEditing(iframe.value.contentWindow)}iframe.value.contentWindow.postMessage(data,origin)},
+      post:(data,origin)=>{if(!iframe.value?.contentWindow)throw new Error('编辑器窗口不存在');if(data.startsWith('{"action":"configure",')||data.startsWith('{"action":"load",')){const document=iframe.value.contentDocument;if(document?.head)applyBrowserFonts(document);installOrthogonalEditing(iframe.value.contentWindow);installTopicEditing(iframe.value.contentWindow,report,selection=>{if(visible.value)emit('selectionChanged',selection)})}iframe.value.contentWindow.postMessage(data,origin)},
       readViewport:()=>{const el=iframe.value?.contentDocument?.querySelector('.geDiagramContainer');if(!el||!Number.isFinite(el.scrollLeft)||!Number.isFinite(el.scrollTop))throw new DrawioHostProtocolError('VIEWPORT_UNAVAILABLE','当前画布不可读');return {scrollLeft:el.scrollLeft,scrollTop:el.scrollTop}},
       onReady:reveal,onXML:e=>emit('xml',e),onError:e=>{if(!visible.value){cancelReveal();loadFailed.value=true}emit('error',e)},onSaveRequested:e=>emit('saveRequested',e)})
     window.addEventListener('message',receive);if(initializedEngine)return;const url=new URL(drawioHostURL(window.location.origin,initial.initialXML));url.searchParams.set('tooltips','0');url.searchParams.set('dark','0');src.value=url.href
@@ -54,7 +55,8 @@ async function loadDocument(input:{sessionKey:string;initialXML:string;title?:st
   cancelReveal();controller?.dispose();controller=undefined;initial={...input,title:input.title};boot(true)
 }
 const requireController=()=>{if(!controller)throw new DrawioHostProtocolError('NOT_READY','编辑器尚未就绪');return controller}
-defineExpose({loadDocument,groupSelection:(ungroup=false)=>requireController().groupSelection(ungroup),getSelection:()=>requireController().getSelection(),mergeXML:(xml:string)=>requireController().mergeXML(xml),undo:()=>requireController().undo(),redo:()=>requireController().redo(),deleteSelectedBranch:()=>controller?controller.deleteSelectedBranch():Promise.reject(new DrawioHostProtocolError('NOT_READY','编辑器尚未就绪')),captureXML:()=>controller?.captureXML()??Promise.reject(new DrawioHostProtocolError('NOT_READY','编辑器尚未就绪')),
+function topicEditor(){if(!visible.value)throw new DrawioHostProtocolError('NOT_READY','编辑器尚未就绪');const editor=installTopicEditing(iframe.value?.contentWindow,report);if(!editor)throw new DrawioHostProtocolError('NOT_READY','编辑器尚未就绪');return editor}
+defineExpose({loadDocument,insertTopic:(mode:InsertTopicMode)=>topicEditor().insert(mode),selectNode:(id:string)=>topicEditor().selectNode(id),groupSelection:(ungroup=false)=>requireController().groupSelection(ungroup),getSelection:()=>requireController().getSelection(),mergeXML:(xml:string)=>requireController().mergeXML(xml),undo:()=>requireController().undo(),redo:()=>requireController().redo(),deleteSelectedBranch:()=>controller?controller.deleteSelectedBranch():Promise.reject(new DrawioHostProtocolError('NOT_READY','编辑器尚未就绪')),captureXML:()=>controller?.captureXML()??Promise.reject(new DrawioHostProtocolError('NOT_READY','编辑器尚未就绪')),
   applyRemoteXML:(fromXML:string,toXML:string)=>requireController().applyRemoteXML(fromXML,toXML),
   commitAndCaptureXML:()=>controller?.commitAndCaptureXML()??Promise.reject(new DrawioHostProtocolError('NOT_READY','编辑器尚未就绪')),
   hasUncommittedText:()=>hasUncommittedNativeText(()=>iframe.value?.contentDocument??null),

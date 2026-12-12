@@ -119,7 +119,7 @@ MCP 使用 STDIO；HTTP 端口是工作台与制品服务，不是 HTTP MCP 地�
 - 格式菜单点击 PNG/SVG/JSON/project/draw.io 后先提交并保存当前编辑，再后台生成和下载。后台无用户页面也可导出，Windows 自有渲染浏览器静默启动。
 - 普通 Delete 若留下悬空业务线会拒绝保存并保留草稿；撤销后用 Ctrl+Delete 删除节点及关联线。脑图专用删除分支入口有明确确认。
 
-当前业务文件导入支持纯 content JSON 与完整单图 v2/v3 project JSON，新 ID/时间且不继承来源组织、历史和回执。v2 先经过无损迁移，不丢手工覆盖后重编译。单页 draw.io/canvas-only 导入和显式映射仍未公开启用；压缩、多页与损坏业务元数据不静默降级。JSON/FMD/Markdown 旧入口能力不等于新版全部支持。
+导入支持纯 content JSON、完整单图 v2/v3 project JSON、单页 draw.io（含常见压缩页）、新版单张 XMind 和 Markdown 大纲。完整 project 保留图形与人工排版；无业务元数据的 draw.io 以可编辑画布打开，需要显式映射后才能作为业务内容交给 AI。XMind 仅提取主题标题和层级，Markdown 仅支持标题与缩进列表，二者保存转换后的内容，不保留原始文件；样式、附件等不保留。多页 draw.io、旧版 XMind、损坏业务元数据及不安全资源会被拒绝。新图使用新 ID 和时间，不继承来源组织、历史和回执；工作区备份须走维护恢复。
 
 ## 数据、迁移与备份
 

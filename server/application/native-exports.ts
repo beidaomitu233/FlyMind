@@ -1,10 +1,12 @@
 import {StoreError,type DiagramStore} from '../store'
 import {canonicalContentJson} from '../../src/drawing/engine/content-hash'
+import {exportBasename} from '../../src/drawing/core/export-metadata'
 import {validateNativeProject,nativeIdentity,isCanvasRecord} from '../document-record'
 import {isNativeCanvasProject} from '../../src/drawing/engine/native-canvas'
 import {inspectDrawing} from '../../src/drawing/core/drawing-quality'
 import {exportSnapshotHash,readNativeArtifact,verifyNativeArtifact,sha256} from '../exports/artifacts'
 import {EXPORT_FORMATS,nativeExportFormats,type NativeExportJob,type NativeExportOptions,type NativeExportFormat,type StoredNativeExport} from '../exports/types'
+import {workspaceDataRootId} from '../native-pilot'
 import type {CloudReleaseManifest} from '../cloud/mcp-compat'
 
 function exact(input:unknown,allowed:string[],required:string[]){
@@ -31,6 +33,21 @@ export class NativeExportService {
     return {id:job.id,diagramId:job.diagramId,dataRootId:job.dataRootId,revision:job.revision,status:job.status,createdAt:job.createdAt,updatedAt:job.updatedAt,attempts:job.attempts,...(job.sourceJobId?{sourceJobId:job.sourceJobId}:{}),isCurrentRevision:currentRevision===job.revision,snapshotSha256:job.snapshotSha256,...(isNativeCanvasProject(job.snapshot)?{mode:'canvas-only' as const,xmlHash:job.snapshot.rendering.engine.xmlHash}:{contentHash:job.snapshot.rendering.engine.contentHash}),documentCreatedAt:job.snapshot.createdAt,documentUpdatedAt:job.snapshot.updatedAt,options:job.options,...(job.release?{release:job.release}:{}),...(job.error?{error:job.error}:{}),...(manifest&&job.status==='succeeded'?{exportedAt:manifest.exportedAt,width:manifest.width,height:manifest.height,scale:manifest.scale,files:Object.fromEntries(nativeExportFormats(job.snapshot).map(format=>[format,{...manifest.files[format],url:`/studio-api/native/exports/${job.id}/files/${format}`}])) as NonNullable<NativeExportJob['files']>}:{})}
   }
   async get(jobId:string){this.available();const {job,currentRevision}=await this.store.getNativeExport(jobId);return this.public(job,currentRevision)}
+  async source(diagramId:string,input:unknown,expectedDataRootId:string|undefined){
+    this.available();this.store.id(diagramId)
+    if(!expectedDataRootId)throw new StoreError('缺少工作区身份',409,undefined,'WORKSPACE_MISMATCH')
+    const checkIdentity=()=>{const id=this.store.nativeWorkspaceId(false);if(!id||workspaceDataRootId(id)!==expectedDataRootId)throw new StoreError('工作区身份已改变',409,undefined,'WORKSPACE_MISMATCH')}
+    checkIdentity()
+    const value=exact(input,['expectedRevision','format'],['expectedRevision','format'])
+    if(!Number.isSafeInteger(value.expectedRevision)||value.expectedRevision<1)throw new StoreError('expectedRevision 必须为正整数')
+    if(!['drawio','json','project.json'].includes(value.format))throw new StoreError('不支持的源文件格式',400,undefined,'EXPORT_FORMAT_NOT_FOUND')
+    const record=await this.store.getNativeDrawing(diagramId)
+    if(record.revision!==value.expectedRevision)throw new StoreError('图形已有新的修改，请先保存',409,record.revision,'REVISION_CONFLICT')
+    const project=await validateNativeProject(record.document);checkIdentity()
+    if(value.format==='json'&&isNativeCanvasProject(project))throw new StoreError('仅画布没有业务内容 JSON',422,undefined,'CONTENT_EXPORT_NOT_APPLICABLE')
+    const contents=value.format==='drawio'?project.rendering.engine.xml:JSON.stringify(value.format==='json'&&!isNativeCanvasProject(project)?project.content:project,null,2)
+    return {filename:exportBasename(nativeIdentity(project).title,Date.now())+'.'+value.format,mediaType:value.format==='drawio'?'application/xml':'application/json',contents}
+  }
   async create(diagramId:string,input:unknown,expectedDataRootId:string|undefined,assertCanEnqueue?:()=>void){
     this.available();this.store.id(diagramId)
     if(!expectedDataRootId)throw new StoreError('缺少工作区身份',409,undefined,'WORKSPACE_MISMATCH')

@@ -30,7 +30,7 @@ import {PACKAGE_ROOT as PROJECT_ROOT} from './package-paths'
 export const DATA_ROOT=resolve(process.env.FLYMIND_DATA_DIR||join(PROJECT_ROOT,'data'))
 export interface DiagramRecord {document:DiagramDocument;revision:number;savedAt:number;createdAt?:number;workspaceGroupId?:string|null}
 export class StoreError extends Error {constructor(message:string,public status=400,public currentRevision?:number,public code=status===409?'CONFLICT':status===410?'DELETED':status===404?'NOT_FOUND':'VALIDATION_FAILED'){super(message)}}
-export interface NativeMutation {requestId:string;requestHash:string;operation:'create'|'editor-save'|'content-patch'|'ai-create'|'ai-content-patch'|'ai-content-update'|'configure-rendering'|'import-content'|'import-project'|'import-drawio'|'canvas-map';expectedDataRootId?:string}
+export interface NativeMutation {requestId:string;requestHash:string;operation:'create'|'editor-save'|'content-patch'|'content-restore'|'ai-create'|'ai-content-patch'|'ai-content-update'|'configure-rendering'|'import-content'|'import-project'|'import-drawio'|'canvas-map';expectedDataRootId?:string}
 type DB=Database.Database
 /** Read large documents one at a time while preserving .all().map() error priority. */
 function readRows<T,R>(rows:Iterable<R>,decode:(row:R)=>T){
@@ -176,7 +176,7 @@ export class DiagramStore {
   }
   async listActivity(query:ActivityQuery={},expectedDataRootId?:string){return this.use(db=>{if(expectedDataRootId!==undefined)this.assertNativeIdentity(db,expectedDataRootId);const workspace=db.prepare("SELECT value FROM metadata WHERE key='native_workspace_id'").get() as {value:string}|undefined;try{return readActivity(db,workspace?workspaceDataRootId(workspace.value):null,query)}catch(e){if(e instanceof TypeError)throw new StoreError(e.message,400,undefined,'ACTIVITY_QUERY_INVALID');throw e}})}
   private nativeMutationSchema(db:DB){db.exec('CREATE TABLE IF NOT EXISTS native_mutation_requests(request_id TEXT PRIMARY KEY,request_hash TEXT NOT NULL,diagram_id TEXT NOT NULL REFERENCES diagrams(id) ON DELETE CASCADE,operation TEXT NOT NULL,response TEXT NOT NULL CHECK(json_valid(response)),created_at INTEGER NOT NULL)')}
-  private mutation(m:NativeMutation){if(!m||typeof m.requestId!=='string'||!(/^[a-zA-Z0-9_-]{1,128}$/).test(m.requestId)||typeof m.requestHash!=='string'||!(/^[a-f0-9]{64}$/).test(m.requestHash)||!['create','editor-save','content-patch','ai-create','ai-content-patch','ai-content-update','configure-rendering','import-content','import-project','import-drawio','canvas-map'].includes(m.operation))throw new StoreError('requestId 或请求摘要无效')}
+  private mutation(m:NativeMutation){if(!m||typeof m.requestId!=='string'||!(/^[a-zA-Z0-9_-]{1,128}$/).test(m.requestId)||typeof m.requestHash!=='string'||!(/^[a-f0-9]{64}$/).test(m.requestHash)||!['create','editor-save','content-patch','content-restore','ai-create','ai-content-patch','ai-content-update','configure-rendering','import-content','import-project','import-drawio','canvas-map'].includes(m.operation))throw new StoreError('requestId 或请求摘要无效')}
   private requestEpoch(db:DB,scope:string,key:string){if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='restored_request_barriers'").get()&&db.prepare('SELECT 1 FROM restored_request_barriers WHERE scope=? AND request_id=?').get(scope,key))throw new StoreError('该请求属于恢复前工作区，请读取当前状态并使用新请求键',409,undefined,'REQUEST_EPOCH_CHANGED')}
   private replay(db:DB,m:NativeMutation):NativeDrawingRecord|undefined{
     this.mutation(m)
@@ -264,7 +264,7 @@ export class DiagramStore {
   }
   async commitNativeDrawing(id:string,expectedRevision:number,input:unknown,m:NativeMutation):Promise<NativeDrawingRecord>{
     m={...m}
-    this.id(id);this.mutation(m);if(!['editor-save','content-patch','ai-content-patch','ai-content-update','configure-rendering','canvas-map'].includes(m.operation)||!Number.isSafeInteger(expectedRevision)||expectedRevision<1)throw new StoreError('原生保存修订或操作无效')
+    this.id(id);this.mutation(m);if(!['editor-save','content-patch','content-restore','ai-content-patch','ai-content-update','configure-rendering','canvas-map'].includes(m.operation)||!Number.isSafeInteger(expectedRevision)||expectedRevision<1)throw new StoreError('原生保存修订或操作无效')
     const snapshot=structuredClone(input);if(typeof(snapshot as any)?.rendering?.engine?.xml==='string'&&Buffer.byteLength((snapshot as any).rendering.engine.xml)>4_000_000)throw new StoreError('原生XML超过4,000,000字节预算',413,undefined,'NATIVE_XML_TOO_LARGE');const project=await validateNativeProject(snapshot)
     if(nativeIdentity(project).id!==id)throw new StoreError('原生项目 ID 与路径不一致')
     const candidateSignature=('mode'in project?nativeCanvasRenderSignature:nativeStateSignature)(project.rendering.engine.xml),candidatePreferences=canonicalContentJson(('preferences'in project.rendering?project.rendering.preferences:{}) as any)
@@ -276,7 +276,10 @@ export class DiagramStore {
       if(previous.revision!==expectedRevision)throw new StoreError('图形已有新的修改',409,previous.revision,'REVISION_CONFLICT')
       if(project.createdAt!==previous.createdAt)throw new StoreError('不能修改创建时间')
       const previousCanvas=isCanvasRecord(previous),candidateCanvas='mode'in project
-      if(candidateCanvas&&m.operation!=='editor-save')throw new StoreError('仅画布只接受原生编辑保存',422,previous.revision,'BUSINESS_MAPPING_REQUIRED')
+      if(candidateCanvas&&m.operation!=='editor-save'){
+        const titleOnly=m.operation==='content-patch'&&previousCanvas&&canonicalContentJson(project.rendering as any)===canonicalContentJson(previous.document.rendering as any)
+        if(!titleOnly)throw new StoreError('仅画布只接受原生编辑保存或标题修改',422,previous.revision,'BUSINESS_MAPPING_REQUIRED')
+      }
       if(previousCanvas!==candidateCanvas&&!(m.operation==='canvas-map'&&previousCanvas&&!candidateCanvas))throw new StoreError('项目模式改变必须通过显式映射',409,previous.revision,'NATIVE_MODE_MISMATCH')
       const previousSignature=(isCanvasRecord(previous)?nativeCanvasRenderSignature:nativeStateSignature)(previous.document.rendering.engine.xml)
       const unchanged=previousCanvas===candidateCanvas&&nativeIdentity(project).title===nativeIdentity(previous.document).title

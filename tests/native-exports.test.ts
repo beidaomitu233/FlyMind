@@ -522,3 +522,19 @@ test('rapid consecutive exports across teams stay serial and isolated while a tr
   assert.ok((await a.exports.file(first.id,'png')).sha256.length===64);assert.ok((await b.exports.file(second.id,'png')).sha256.length===64)
  }finally{releaseA?.();releaseB?.();await pool.close();await cleanup(a.root);await cleanup(b.root)}
 })
+
+test('source exports use the authorized saved revision without creating image jobs',async()=>{
+ const s=await setup()
+ try{
+  for(const format of ['drawio','json','project.json'] as const){
+   const file=await s.exports.source(content.id,{expectedRevision:1,format},s.identity)
+   assert.ok(file.filename.endsWith('.'+format))
+   if(format==='drawio')assert.equal(file.contents,s.record.document.rendering.engine.xml)
+   else assert.deepEqual(JSON.parse(file.contents),format==='json'?s.record.document.content:s.record.document)
+  }
+  assert.equal(sql(s.store,db=>{const exists=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='native_export_jobs'").get();return exists?(db.prepare('SELECT count(*) n FROM native_export_jobs').get() as any).n:0}),0)
+  await assert.rejects(s.exports.source(content.id,{expectedRevision:2,format:'drawio'},s.identity),(e:any)=>e.code==='REVISION_CONFLICT')
+  await assert.rejects(s.exports.source(content.id,{expectedRevision:1,format:'drawio'},'wrong'),(e:any)=>e.code==='WORKSPACE_MISMATCH')
+  await assert.rejects(s.exports.source(content.id,{expectedRevision:1,format:'png'},s.identity),(e:any)=>e.code==='EXPORT_FORMAT_NOT_FOUND')
+ }finally{await cleanup(s.root)}
+})

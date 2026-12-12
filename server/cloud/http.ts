@@ -42,8 +42,9 @@ function publicJSON(body:any,status:number):{body:any;status:number}{
  return {body,status}
 }
 function permission(req:Request):CloudPermission{
+ if(/^\/assistant(?:\/preview)?\/*$/i.test(req.path))return 'diagram:write'
  if(req.method==='GET')return 'diagram:read'
- if(req.method==='POST'&&(/^\/diagrams\/[^/]+\/exports(?:\/snapshot)?$/.test(req.path)||/^\/exports\/[^/]+\/retry$/.test(req.path)))return 'export:create'
+ if(req.method==='POST'&&(/^\/diagrams\/[^/]+\/exports(?:\/(?:snapshot|source))?$/.test(req.path)||/^\/exports\/[^/]+\/retry$/.test(req.path)))return 'export:create'
  return 'diagram:write'
 }
 function rewriteURLs(input:unknown,prefix:string):unknown{
@@ -195,7 +196,7 @@ export function createCloudHTTP(options:CloudHTTPOptions){
     const expected=req.get('X-FlyMind-DataRoot-Id');if(expected&&expected!==workspace.dataRootId)throw new CloudAccessError(409,'WORKSPACE_MISMATCH','工作区身份不匹配')
     if(req.body&&typeof req.body==='object'&&Object.hasOwn(req.body,'requestId'))req.body={...req.body,requestId:cloudRequestId(principal,req.body.requestId)}
     const manifest=await releaseManifest
-    const release=access==='export:create'?pool.reserveForExportRequest(workspace):()=>{}
+    const release=access==='export:create'&&!req.path.endsWith('/exports/source')?pool.reserveForExportRequest(workspace):()=>{}
     try{await withActivityActor({userId:principal.user.id,userDisplayName:principal.user.name,teamId:principal.team.id,channel:principal.authorization?'mcp':'web',...(principal.authorization?.clientId?{clientId:principal.authorization.clientId}:{}),dataRootId:workspace.dataRootId},()=>new Promise<void>((yes,no)=>{
      let settled=false,inJSON=false
      const json=res.json.bind(res),send=res.send.bind(res)

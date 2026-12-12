@@ -2,6 +2,7 @@
 import {shallowRef,watch,onBeforeUnmount,nextTick,computed} from 'vue'
 import DrawioHost from './DrawioHost.vue'
 import type {DrawioAppearance} from '../engine/drawio-host/appearance'
+import type {InsertTopicMode,TopicSelection} from '../engine/drawio-host/topic-editing'
 import {DrawioHostProtocolError,HOST_PREPARATION_TIMEOUT_MS,type HostPhase,type HostReady,type HostXML,type HostError,type HostSaveRequested} from '../engine/drawio-host/controller'
 import {OPEN_STAGES,hostPhaseStage} from './boot-stages'
 
@@ -9,7 +10,7 @@ interface DocumentInput {sessionKey:string;initialXML:string;title?:string}
 interface Slot extends DocumentInput {engineKey:string;ready:boolean;warm?:boolean;failed?:boolean;phase?:HostPhase}
 type Host=InstanceType<typeof DrawioHost>
 const props=defineProps<DocumentInput&{warmupKey?:string;loading?:boolean;layoutLoading?:boolean;layoutLoadingLabel?:string;appearance?:DrawioAppearance;collaboration?:boolean}>()
-const emit=defineEmits<{ready:[event:HostReady];xml:[event:HostXML];error:[event:HostError];saveRequested:[event:HostSaveRequested];historyRequested:[action:'undo'|'redo']}>()
+const emit=defineEmits<{ready:[event:HostReady];xml:[event:HostXML];error:[event:HostError];saveRequested:[event:HostSaveRequested];historyRequested:[action:'undo'|'redo'];selectionChanged:[selection:TopicSelection]}>()
 const slots=shallowRef<Slot[]>(props.sessionKey?[{sessionKey:props.sessionKey,initialXML:props.initialXML,title:props.title,engineKey:props.sessionKey,ready:false}]:[])
 const displayedKey=shallowRef(props.sessionKey)
 const hosts=new Map<string,Host>()
@@ -123,7 +124,7 @@ watch(()=>props.sessionKey,key=>{
   void prepare({sessionKey:key,initialXML:props.initialXML,title:props.title}).then(()=>{if(props.sessionKey===key)activate(key)}).catch(cause=>{if(!disposed)emit('error',{sessionKey:key,code:cause.code??'PREPARATION_FAILED',message:cause.message})})
 },{flush:'post'})
 onBeforeUnmount(()=>{disposed=true;clearTimeout(warmTimer);clearTimeout(slowTimer);discardPrepared();hosts.clear()})
-defineExpose({prepare,discardPrepared,groupSelection:(ungroup=false)=>activeHost().groupSelection(ungroup),
+defineExpose({prepare,discardPrepared,insertTopic:(mode:InsertTopicMode)=>activeHost().insertTopic(mode),selectNode:(id:string)=>activeHost().selectNode(id),groupSelection:(ungroup=false)=>activeHost().groupSelection(ungroup),
   captureXML:()=>activeHost().captureXML(),commitAndCaptureXML:()=>activeHost().commitAndCaptureXML(),
   hasUncommittedText:()=>{try{return activeHost().hasUncommittedText()}catch{return true}},
   getSelection:()=>activeHost().getSelection(),mergeXML:(xml:string)=>activeHost().mergeXML(xml),
@@ -138,7 +139,7 @@ defineExpose({prepare,discardPrepared,groupSelection:(ungroup=false)=>activeHost
   <div class="drawio-viewport" :data-appearance="appearance??'light'" :aria-busy="covering||layoutLoading">
     <slot v-if="!displayedKey&&!covering" />
     <div v-for="slot in slots" :key="slot.engineKey" class="drawio-viewport-slot" :class="{'drawio-viewport-active':slot.sessionKey===displayedKey}" :inert="slot.sessionKey!==displayedKey||covering||layoutLoading" :aria-hidden="slot.sessionKey!==displayedKey">
-      <DrawioHost :ref="value=>{if(value)hosts.set(slot.engineKey,value as Host);else hosts.delete(slot.engineKey)}" :appearance="appearance??'light'" :collaboration="props.collaboration" :session-key="slot.sessionKey" :initial-x-m-l="slot.initialXML" :title="slot.title" @ready="ready" @error="failed" @phase="hostPhase" @history-requested="action=>{if(isActive(slot.sessionKey))emit('historyRequested',action)}" @xml="(event:HostXML)=>{if(isActive(event.sessionKey))emit('xml',event)}" @save-requested="(event:HostSaveRequested)=>{if(isActive(event.sessionKey))emit('saveRequested',event)}" />
+      <DrawioHost :ref="value=>{if(value)hosts.set(slot.engineKey,value as Host);else hosts.delete(slot.engineKey)}" :appearance="appearance??'light'" :collaboration="props.collaboration" :session-key="slot.sessionKey" :initial-x-m-l="slot.initialXML" :title="slot.title" @ready="ready" @error="failed" @phase="hostPhase" @history-requested="action=>{if(isActive(slot.sessionKey))emit('historyRequested',action)}" @selection-changed="selection=>{if(isActive(slot.sessionKey))emit('selectionChanged',selection)}" @xml="(event:HostXML)=>{if(isActive(event.sessionKey))emit('xml',event)}" @save-requested="(event:HostSaveRequested)=>{if(isActive(event.sessionKey))emit('saveRequested',event)}" />
     </div>
     <div class="drawio-viewport-loader" :class="{'drawio-viewport-loading':covering}" :aria-hidden="!covering" role="status" :aria-label="covering?`正在打开图形：${bootLabel}`:'加载中'">
       <div class="drawio-viewport-boot" aria-live="polite" aria-atomic="true">
