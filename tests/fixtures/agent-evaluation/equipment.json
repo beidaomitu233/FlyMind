@@ -1,0 +1,996 @@
+[
+  {
+    "prompt": "画实验室设备借用流程，申请人提交申请，管理员核对库存，有库存就登记借用并交付，没库存则更换设备后重新提交。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-flowchart-1",
+      "kind": "flowchart",
+      "title": "实验室设备借用流程",
+      "nodes": [
+        {
+          "id": "start",
+          "kind": "start",
+          "label": "开始"
+        },
+        {
+          "id": "submit",
+          "kind": "task",
+          "label": "提交申请"
+        },
+        {
+          "id": "check",
+          "kind": "decision",
+          "label": "库存是否充足"
+        },
+        {
+          "id": "register",
+          "kind": "task",
+          "label": "登记借用"
+        },
+        {
+          "id": "deliver",
+          "kind": "task",
+          "label": "交付设备"
+        },
+        {
+          "id": "changeDev",
+          "kind": "task",
+          "label": "更换设备"
+        },
+        {
+          "id": "end",
+          "kind": "end",
+          "label": "结束"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "source": "start",
+          "target": "submit"
+        },
+        {
+          "id": "e2",
+          "source": "submit",
+          "target": "check"
+        },
+        {
+          "id": "e3",
+          "source": "check",
+          "target": "register",
+          "label": "有库存"
+        },
+        {
+          "id": "e4",
+          "source": "register",
+          "target": "deliver"
+        },
+        {
+          "id": "e5",
+          "source": "check",
+          "target": "changeDev",
+          "label": "无库存"
+        },
+        {
+          "id": "e6",
+          "source": "changeDev",
+          "target": "submit",
+          "label": "重新提交",
+          "kind": "feedback"
+        },
+        {
+          "id": "e7",
+          "source": "deliver",
+          "target": "end"
+        }
+      ],
+      "lanes": [],
+      "phases": [],
+      "groups": []
+    },
+    "change": "在登记借用和交付之间增加扫码核验，保留无库存的回路。",
+    "operations": [
+      {
+        "op": "add_node",
+        "node": {
+          "id": "scan",
+          "kind": "task",
+          "label": "扫码核验"
+        }
+      },
+      {
+        "op": "update_edge",
+        "id": "e4",
+        "changes": {
+          "target": "scan"
+        }
+      },
+      {
+        "op": "add_edge",
+        "edge": {
+          "id": "e8",
+          "source": "scan",
+          "target": "deliver"
+        }
+      }
+    ]
+  },
+  {
+    "prompt": "画实验室设备借用协作泳道图：申请人提交借用申请，设备管理员核对库存；有库存则登记借用，仓管员交付设备，申请人按期归还，仓管员验收后完成归档；无库存则申请人更换设备重新提交。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-swimlane-1",
+      "kind": "swimlane",
+      "title": "实验室设备借用协作流程",
+      "nodes": [
+        {
+          "id": "submit",
+          "kind": "task",
+          "label": "提交借用申请",
+          "laneId": "applicant",
+          "phaseId": "ph-apply"
+        },
+        {
+          "id": "check",
+          "kind": "decision",
+          "label": "库存是否充足",
+          "laneId": "manager",
+          "phaseId": "ph-review"
+        },
+        {
+          "id": "replace",
+          "kind": "task",
+          "label": "更换借用设备",
+          "laneId": "applicant",
+          "phaseId": "ph-review"
+        },
+        {
+          "id": "register",
+          "kind": "task",
+          "label": "登记借用",
+          "laneId": "manager",
+          "phaseId": "ph-handover"
+        },
+        {
+          "id": "deliver",
+          "kind": "task",
+          "label": "交付设备",
+          "laneId": "warehouse",
+          "phaseId": "ph-handover"
+        },
+        {
+          "id": "use",
+          "kind": "task",
+          "label": "使用借用设备",
+          "laneId": "applicant",
+          "phaseId": "ph-return"
+        },
+        {
+          "id": "returnDev",
+          "kind": "task",
+          "label": "归还借用设备",
+          "laneId": "applicant",
+          "phaseId": "ph-return"
+        },
+        {
+          "id": "inspect",
+          "kind": "task",
+          "label": "验收归还设备",
+          "laneId": "warehouse",
+          "phaseId": "ph-return"
+        },
+        {
+          "id": "done",
+          "kind": "end",
+          "label": "完成借用归档",
+          "laneId": "warehouse",
+          "phaseId": "ph-return"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "source": "submit",
+          "target": "check"
+        },
+        {
+          "id": "e2",
+          "source": "check",
+          "target": "register",
+          "label": "有库存"
+        },
+        {
+          "id": "e3",
+          "source": "check",
+          "target": "replace",
+          "label": "无库存"
+        },
+        {
+          "id": "e4",
+          "source": "replace",
+          "target": "submit",
+          "label": "重新提交",
+          "kind": "feedback"
+        },
+        {
+          "id": "e5",
+          "source": "register",
+          "target": "deliver"
+        },
+        {
+          "id": "e6",
+          "source": "deliver",
+          "target": "use"
+        },
+        {
+          "id": "e7",
+          "source": "use",
+          "target": "returnDev"
+        },
+        {
+          "id": "e8",
+          "source": "returnDev",
+          "target": "inspect"
+        },
+        {
+          "id": "e9",
+          "source": "inspect",
+          "target": "done"
+        }
+      ],
+      "lanes": [
+        {
+          "id": "applicant",
+          "label": "申请人"
+        },
+        {
+          "id": "manager",
+          "label": "设备管理员"
+        },
+        {
+          "id": "warehouse",
+          "label": "仓管员"
+        }
+      ],
+      "phases": [
+        {
+          "id": "ph-apply",
+          "label": "申请"
+        },
+        {
+          "id": "ph-review",
+          "label": "审核"
+        },
+        {
+          "id": "ph-handover",
+          "label": "交付"
+        },
+        {
+          "id": "ph-return",
+          "label": "归还"
+        }
+      ],
+      "groups": []
+    },
+    "change": "在登记借用和交付设备之间增加仓管员扫码核验，保留无库存更换设备后重新提交的回路。",
+    "operations": [
+      {
+        "op": "add_node",
+        "node": {
+          "id": "scan",
+          "kind": "task",
+          "label": "扫码核验设备",
+          "laneId": "warehouse",
+          "phaseId": "ph-handover"
+        }
+      },
+      {
+        "op": "update_edge",
+        "id": "e5",
+        "changes": {
+          "target": "scan"
+        }
+      },
+      {
+        "op": "add_edge",
+        "edge": {
+          "id": "e10",
+          "source": "scan",
+          "target": "deliver",
+          "label": "核验通过"
+        }
+      }
+    ]
+  },
+  {
+    "prompt": "画实验室设备借用平台的总体架构，包含用户触点、借用业务、资产服务、平台支撑和数据资源，突出申请、审批、库存、交付和台账协同。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-architecture-1",
+      "kind": "architecture",
+      "title": "实验室设备借用平台总体架构",
+      "nodes": [
+        {
+          "id": "applicantPortal",
+          "kind": "module",
+          "label": "借用申请端",
+          "groupId": "access",
+          "items": [
+            "提交申请",
+            "进度查询",
+            "归还确认"
+          ]
+        },
+        {
+          "id": "adminConsole",
+          "kind": "module",
+          "label": "设备管理台",
+          "groupId": "access",
+          "items": [
+            "库存维护",
+            "借用审核",
+            "台账管理"
+          ]
+        },
+        {
+          "id": "warehouseConsole",
+          "kind": "module",
+          "label": "仓管作业端",
+          "groupId": "access",
+          "items": [
+            "出库作业",
+            "归还验收"
+          ]
+        },
+        {
+          "id": "borrowCenter",
+          "kind": "module",
+          "label": "借用中心",
+          "groupId": "business",
+          "items": [
+            "申请受理",
+            "资格校验",
+            "状态流转"
+          ]
+        },
+        {
+          "id": "approvalService",
+          "kind": "module",
+          "label": "审批服务",
+          "groupId": "business",
+          "items": [
+            "库存核对",
+            "审批处理",
+            "退回建议"
+          ]
+        },
+        {
+          "id": "borrowRegister",
+          "kind": "module",
+          "label": "借用登记",
+          "groupId": "business",
+          "items": [
+            "登记生成",
+            "期限管理",
+            "逾期提醒"
+          ]
+        },
+        {
+          "id": "inventoryService",
+          "kind": "module",
+          "label": "库存服务",
+          "groupId": "asset",
+          "items": [
+            "库存查询",
+            "占用释放",
+            "状态同步"
+          ]
+        },
+        {
+          "id": "equipmentArchive",
+          "kind": "module",
+          "label": "设备档案",
+          "groupId": "asset",
+          "items": [
+            "档案维护",
+            "维保状态"
+          ]
+        },
+        {
+          "id": "deliveryService",
+          "kind": "module",
+          "label": "交付服务",
+          "groupId": "asset",
+          "items": [
+            "出库交付",
+            "归还验收"
+          ]
+        },
+        {
+          "id": "identityService",
+          "kind": "module",
+          "label": "身份权限",
+          "groupId": "support",
+          "items": [
+            "统一认证",
+            "角色权限"
+          ]
+        },
+        {
+          "id": "notificationService",
+          "kind": "module",
+          "label": "通知中心",
+          "groupId": "support",
+          "items": [
+            "审批通知",
+            "到期提醒"
+          ]
+        },
+        {
+          "id": "borrowData",
+          "kind": "module",
+          "label": "借用台账",
+          "groupId": "data",
+          "items": [
+            "借用记录",
+            "归还记录"
+          ]
+        },
+        {
+          "id": "inventoryData",
+          "kind": "module",
+          "label": "库存数据",
+          "groupId": "data",
+          "items": [
+            "库存数量",
+            "占用状态"
+          ]
+        },
+        {
+          "id": "equipmentData",
+          "kind": "module",
+          "label": "设备数据",
+          "groupId": "data",
+          "items": [
+            "设备主档",
+            "维保记录"
+          ]
+        },
+        {
+          "id": "auditData",
+          "kind": "module",
+          "label": "审计数据",
+          "groupId": "data",
+          "items": [
+            "操作日志",
+            "追溯记录"
+          ]
+        }
+      ],
+      "edges": [
+        {
+          "id": "e_portal_borrow",
+          "source": "applicantPortal",
+          "target": "borrowCenter",
+          "label": "借用申请"
+        },
+        {
+          "id": "e_admin_approval",
+          "source": "adminConsole",
+          "target": "approvalService",
+          "label": "审核处理"
+        },
+        {
+          "id": "e_warehouse_delivery",
+          "source": "warehouseConsole",
+          "target": "deliveryService",
+          "label": "交付作业"
+        },
+        {
+          "id": "e_borrow_approval",
+          "source": "borrowCenter",
+          "target": "approvalService",
+          "label": "提交审批"
+        },
+        {
+          "id": "e_approval_inventory",
+          "source": "approvalService",
+          "target": "inventoryService",
+          "label": "库存核对"
+        },
+        {
+          "id": "e_approval_register",
+          "source": "approvalService",
+          "target": "borrowRegister",
+          "label": "审批通过"
+        },
+        {
+          "id": "e_register_delivery",
+          "source": "borrowRegister",
+          "target": "deliveryService",
+          "label": "出库依据"
+        },
+        {
+          "id": "e_delivery_archive",
+          "source": "deliveryService",
+          "target": "equipmentArchive",
+          "label": "状态更新"
+        },
+        {
+          "id": "e_borrow_identity",
+          "source": "borrowCenter",
+          "target": "identityService",
+          "label": "身份认证"
+        },
+        {
+          "id": "e_borrow_notify",
+          "source": "borrowCenter",
+          "target": "notificationService",
+          "label": "状态通知"
+        },
+        {
+          "id": "e_register_data",
+          "source": "borrowRegister",
+          "target": "borrowData"
+        },
+        {
+          "id": "e_inventory_data",
+          "source": "inventoryService",
+          "target": "inventoryData"
+        },
+        {
+          "id": "e_archive_data",
+          "source": "equipmentArchive",
+          "target": "equipmentData"
+        },
+        {
+          "id": "e_register_audit",
+          "source": "borrowRegister",
+          "target": "auditData",
+          "label": "操作审计"
+        }
+      ],
+      "lanes": [],
+      "phases": [],
+      "groups": [
+        {
+          "id": "access",
+          "label": "用户触点层"
+        },
+        {
+          "id": "business",
+          "label": "借用业务层"
+        },
+        {
+          "id": "asset",
+          "label": "资产服务层"
+        },
+        {
+          "id": "support",
+          "label": "平台支撑层"
+        },
+        {
+          "id": "data",
+          "label": "数据资源层"
+        }
+      ]
+    },
+    "change": "在借用业务层补充扫码核验模块，用于交付前核对设备码并保持原架构不变。",
+    "operations": [
+      {
+        "op": "add_node",
+        "node": {
+          "id": "scanVerification",
+          "kind": "module",
+          "label": "扫码核验",
+          "groupId": "business",
+          "items": [
+            "设备码核验",
+            "交付核对"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "prompt": "画实验室设备借用系统技术架构：Vue 借用端和管理端经 Nginx 进入 Spring Boot API，使用 MySQL、Redis、RabbitMQ，Spring Boot Worker 处理到期提醒与统计，Kubernetes 部署并由 Prometheus 监控。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-technical-1",
+      "kind": "technical",
+      "title": "实验室设备借用系统技术架构",
+      "nodes": [
+        {
+          "id": "borrowerWeb",
+          "kind": "module",
+          "label": "Vue 借用端",
+          "groupId": "frontend",
+          "technology": "vue"
+        },
+        {
+          "id": "adminWeb",
+          "kind": "module",
+          "label": "Vue 管理端",
+          "groupId": "frontend",
+          "technology": "vue"
+        },
+        {
+          "id": "nginx",
+          "kind": "module",
+          "label": "Nginx",
+          "groupId": "gateway",
+          "technology": "nginx"
+        },
+        {
+          "id": "api",
+          "kind": "module",
+          "label": "Spring Boot API",
+          "groupId": "services",
+          "technology": "springboot",
+          "items": [
+            "借用接口",
+            "身份认证"
+          ]
+        },
+        {
+          "id": "worker",
+          "kind": "module",
+          "label": "Spring Boot Worker",
+          "groupId": "services",
+          "technology": "springboot",
+          "items": [
+            "到期提醒",
+            "统计任务"
+          ]
+        },
+        {
+          "id": "mysql",
+          "kind": "module",
+          "label": "MySQL",
+          "groupId": "storage",
+          "technology": "mysql"
+        },
+        {
+          "id": "redis",
+          "kind": "module",
+          "label": "Redis",
+          "groupId": "storage",
+          "technology": "redis"
+        },
+        {
+          "id": "rabbitmq",
+          "kind": "module",
+          "label": "RabbitMQ",
+          "groupId": "messaging",
+          "technology": "rabbitmq"
+        },
+        {
+          "id": "kubernetes",
+          "kind": "module",
+          "label": "Kubernetes",
+          "groupId": "operations",
+          "technology": "kubernetes"
+        },
+        {
+          "id": "prometheus",
+          "kind": "module",
+          "label": "Prometheus",
+          "groupId": "observability",
+          "technology": "prometheus"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e_borrower_nginx",
+          "source": "borrowerWeb",
+          "target": "nginx",
+          "label": "HTTPS"
+        },
+        {
+          "id": "e_admin_nginx",
+          "source": "adminWeb",
+          "target": "nginx",
+          "label": "HTTPS"
+        },
+        {
+          "id": "e_nginx_api",
+          "source": "nginx",
+          "target": "api",
+          "label": "反向代理"
+        },
+        {
+          "id": "e_api_mysql",
+          "source": "api",
+          "target": "mysql",
+          "label": "借用台账"
+        },
+        {
+          "id": "e_api_redis",
+          "source": "api",
+          "target": "redis",
+          "label": "会话缓存"
+        },
+        {
+          "id": "e_api_rabbit",
+          "source": "api",
+          "target": "rabbitmq",
+          "label": "借用事件"
+        },
+        {
+          "id": "e_rabbit_worker",
+          "source": "rabbitmq",
+          "target": "worker",
+          "label": "到期消息"
+        },
+        {
+          "id": "e_worker_mysql",
+          "source": "worker",
+          "target": "mysql",
+          "label": "统计结果"
+        },
+        {
+          "id": "e_kube_api",
+          "source": "kubernetes",
+          "target": "api",
+          "label": "部署"
+        },
+        {
+          "id": "e_prom_api",
+          "source": "prometheus",
+          "target": "api",
+          "label": "指标采集"
+        }
+      ],
+      "lanes": [],
+      "phases": [],
+      "groups": [
+        {
+          "id": "frontend",
+          "label": "前端应用"
+        },
+        {
+          "id": "gateway",
+          "label": "接入层"
+        },
+        {
+          "id": "services",
+          "label": "应用服务"
+        },
+        {
+          "id": "storage",
+          "label": "数据存储"
+        },
+        {
+          "id": "messaging",
+          "label": "消息队列"
+        },
+        {
+          "id": "operations",
+          "label": "部署运维"
+        },
+        {
+          "id": "observability",
+          "label": "监控观测"
+        }
+      ]
+    },
+    "change": "补充 MinIO 对象存储，由 Spring Boot API 写入借用交付凭证文件。",
+    "operations": [
+      {
+        "op": "add_node",
+        "node": {
+          "id": "objectStore",
+          "kind": "module",
+          "label": "MinIO 对象存储",
+          "groupId": "storage",
+          "technology": "minio"
+        }
+      },
+      {
+        "op": "add_edge",
+        "edge": {
+          "id": "e_api_minio",
+          "source": "api",
+          "target": "objectStore",
+          "label": "交付凭证"
+        }
+      }
+    ]
+  },
+  {
+    "prompt": "为实验室设备借用做准备清单脑图，一级分为借用资格、设备选择、交付准备，每支列出两个明确检查项。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-mindmap-1",
+      "kind": "mindmap",
+      "title": "实验室设备借用准备清单",
+      "nodes": [
+        {
+          "id": "root",
+          "kind": "topic",
+          "label": "设备借用准备"
+        },
+        {
+          "id": "qualification",
+          "kind": "topic",
+          "label": "借用资格",
+          "parentId": "root"
+        },
+        {
+          "id": "qual-permission",
+          "kind": "topic",
+          "label": "核实借用权限",
+          "parentId": "qualification"
+        },
+        {
+          "id": "qual-training",
+          "kind": "topic",
+          "label": "确认培训记录",
+          "parentId": "qualification"
+        },
+        {
+          "id": "selection",
+          "kind": "topic",
+          "label": "设备选择",
+          "parentId": "root"
+        },
+        {
+          "id": "sel-model",
+          "kind": "topic",
+          "label": "核对型号规格",
+          "parentId": "selection"
+        },
+        {
+          "id": "sel-status",
+          "kind": "topic",
+          "label": "确认设备状态",
+          "parentId": "selection"
+        },
+        {
+          "id": "delivery",
+          "kind": "topic",
+          "label": "交付准备",
+          "parentId": "root"
+        },
+        {
+          "id": "del-documents",
+          "kind": "topic",
+          "label": "备齐借用单据",
+          "parentId": "delivery"
+        },
+        {
+          "id": "del-deadline",
+          "kind": "topic",
+          "label": "确认归还时限",
+          "parentId": "delivery"
+        }
+      ],
+      "edges": [],
+      "lanes": [],
+      "phases": [],
+      "groups": []
+    },
+    "change": "在交付准备下补充扫码核验，不动其他分支。",
+    "operations": [
+      {
+        "op": "add_node",
+        "node": {
+          "id": "del-scan",
+          "kind": "topic",
+          "label": "扫码核验",
+          "parentId": "delivery"
+        }
+      }
+    ]
+  },
+  {
+    "prompt": "画实验室设备借用的数据流架构图：借用申请和设备库存进入申请受理，审核通过后写入借用登记台账，台账驱动设备交付记录，交付数据汇总为借用统计报告，并将归还状态回写台账。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-dataflow-1",
+      "kind": "dataflow",
+      "title": "实验室设备借用数据链路",
+      "nodes": [
+        {
+          "id": "application",
+          "kind": "card",
+          "label": "借用申请数据",
+          "description": "申请人 设备需求 借用期限"
+        },
+        {
+          "id": "inventory",
+          "kind": "card",
+          "label": "设备库存数据",
+          "description": "设备档案 库存状态"
+        },
+        {
+          "id": "intake",
+          "kind": "card",
+          "label": "借用申请受理",
+          "description": "身份校验 库存匹配"
+        },
+        {
+          "id": "register",
+          "kind": "card",
+          "label": "借用登记台账",
+          "description": "借用记录 归还期限"
+        },
+        {
+          "id": "delivery",
+          "kind": "card",
+          "label": "设备交付记录",
+          "description": "出库交付 归还状态"
+        },
+        {
+          "id": "report",
+          "kind": "card",
+          "label": "借用统计报告",
+          "description": "使用率 逾期统计"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e_application",
+          "source": "application",
+          "target": "intake",
+          "label": "申请明细"
+        },
+        {
+          "id": "e_inventory",
+          "source": "inventory",
+          "target": "intake",
+          "label": "库存状态"
+        },
+        {
+          "id": "e_accept",
+          "source": "intake",
+          "target": "register",
+          "label": "审核通过"
+        },
+        {
+          "id": "e_delivery",
+          "source": "register",
+          "target": "delivery",
+          "label": "出库依据"
+        },
+        {
+          "id": "e_report",
+          "source": "delivery",
+          "target": "report",
+          "label": "交付数据"
+        },
+        {
+          "id": "e_return",
+          "source": "delivery",
+          "target": "register",
+          "label": "归还状态",
+          "kind": "feedback"
+        }
+      ],
+      "lanes": [],
+      "phases": [],
+      "groups": []
+    },
+    "change": "增加扫码核验数据，核验结果写入借用登记台账，不改变原有数据流。",
+    "operations": [
+      {
+        "op": "add_node",
+        "node": {
+          "id": "scanVerify",
+          "kind": "card",
+          "label": "扫码核验",
+          "description": "设备码 核验结果"
+        }
+      },
+      {
+        "op": "add_edge",
+        "edge": {
+          "id": "e_scan_register",
+          "source": "scanVerify",
+          "target": "register",
+          "label": "核验结果"
+        }
+      }
+    ]
+  }
+]

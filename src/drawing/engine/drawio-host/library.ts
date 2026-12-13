@@ -1,4 +1,4 @@
-import {DRAWIO_ADAPTER_VERSION,DRAWIO_VERSION} from '../constants'
+import {DRAWIO_ADAPTER_VERSION,DRAWIO_HOST_ASSET_PATH} from '../constants'
 import {RUNTIME_FONT_FAMILY,runtimeFontCSS} from '../runtime-assets'
 import {selectedBrowserFontCSS} from '../browser-fonts'
 
@@ -17,6 +17,7 @@ const prototypes=[
 export function businessLibraryConfiguration(fontFamilies?:readonly string[],browserFonts=false,fontSubset?:readonly string[]){
   const originalFontCSS=fontSubset?selectedBrowserFontCSS(fontFamilies??[RUNTIME_FONT_FAMILY],fontSubset):runtimeFontCSS(fontFamilies)
   return {
+    noAutoFocus:true,
     defaultFonts:[RUNTIME_FONT_FAMILY],fontCss:browserFonts?'':originalFontCSS,
     defaultVertexStyle:{fontFamily:RUNTIME_FONT_FAMILY},
     defaultEdgeStyle:{edgeStyle:'orthogonalEdgeStyle',rounded:'0',jettySize:'auto',orthogonalLoop:'1',fontFamily:RUNTIME_FONT_FAMILY},
@@ -29,8 +30,8 @@ export function businessLibraryConfiguration(fontFamilies?:readonly string[],bro
 }
 
 export function drawioHostURL(origin:string,initialXML?:string){
-  const url=new URL(`/drawio/v${DRAWIO_VERSION}/index.html`,origin)
-  for(const [key,value] of Object.entries({embed:'1',proto:'json',configure:'1',offline:'1',local:'1',lang:'zh',libs:'fm-business;general',ui:'min',sidebar:'0',format:'0',saveAndExit:'0',noSaveBtn:'0',noExitBtn:'1'}))url.searchParams.set(key,value)
+  const url=new URL(`/drawio/${DRAWIO_HOST_ASSET_PATH}/index.html`,origin)
+  for(const [key,value] of Object.entries({embed:'1',proto:'json',configure:'1',offline:'1',local:'1',lang:'zh',libs:'fm-business;general',ui:'min',sidebar:'0',format:'0',saveAndExit:'0',noSaveBtn:'0',noExitBtn:'1',fmCoreOnly:'1'}))url.searchParams.set(key,value)
   // Fixed vendor eagerly loads MathJax unless math=0; keep default for formula documents.
   if(initialXML!==undefined&&/<mxGraphModel\b/.test(initialXML)&&!/<mxGraphModel\b[^>]*\bmath\s*=\s*["']1["']/.test(initialXML))url.searchParams.set('math','0')
   return url.href

@@ -1,0 +1,24 @@
+name: Verify artifact helper
+
+on:
+  push:
+    paths:
+      - deploy/cloud/artifact-fetch.py
+      - tests/cloud-artifact-fetch.test.py
+      - .github/workflows/artifact-helper.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-python311:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.11'
+      - name: Real POSIX cache, resumed HTTP and artifact integrity
+        run: python tests/cloud-artifact-fetch.test.py

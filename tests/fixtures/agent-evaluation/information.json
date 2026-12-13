@@ -1,0 +1,362 @@
+[
+  {
+    "prompt": "帮我梳理公司知识库的信息架构脑图，按内容类型组织，分为制度与规范、业务知识、项目文档、培训资源四大类，每类下面列出两三个具体的内容小类。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-mindmap-1",
+      "kind": "mindmap",
+      "title": "企业知识库信息架构",
+      "nodes": [
+        {"id":"root","kind":"topic","label":"知识库信息架构"},
+        {"id":"policy","kind":"topic","label":"制度与规范","parentId":"root"},
+        {"id":"pol-hr","kind":"topic","label":"人事制度","parentId":"policy"},
+        {"id":"pol-fin","kind":"topic","label":"财务制度","parentId":"policy"},
+        {"id":"pol-sec","kind":"topic","label":"信息安全规范","parentId":"policy"},
+        {"id":"knowledge","kind":"topic","label":"业务知识","parentId":"root"},
+        {"id":"know-product","kind":"topic","label":"产品手册","parentId":"knowledge"},
+        {"id":"know-faq","kind":"topic","label":"常见问题","parentId":"knowledge"},
+        {"id":"know-industry","kind":"topic","label":"行业资料","parentId":"knowledge"},
+        {"id":"project","kind":"topic","label":"项目文档","parentId":"root"},
+        {"id":"proj-init","kind":"topic","label":"立项材料","parentId":"project"},
+        {"id":"proj-meeting","kind":"topic","label":"会议纪要","parentId":"project"},
+        {"id":"proj-review","kind":"topic","label":"复盘总结","parentId":"project"},
+        {"id":"training","kind":"topic","label":"培训资源","parentId":"root"},
+        {"id":"train-onboard","kind":"topic","label":"新员工入门","parentId":"training"},
+        {"id":"train-skill","kind":"topic","label":"岗位技能","parentId":"training"},
+        {"id":"train-external","kind":"topic","label":"外部课程","parentId":"training"}
+      ],
+      "edges": [],
+      "lanes": [],
+      "phases": [],
+      "groups": []
+    },
+    "change": "在培训资源下补充考核认证小类，细分认证考试和结业评估两种形式，其他分支不动。",
+    "operations": [
+      {"op":"add_node","node":{"id":"train-cert","kind":"topic","label":"考核认证","parentId":"training"}},
+      {"op":"add_node","node":{"id":"cert-exam","kind":"topic","label":"认证考试","parentId":"train-cert"}},
+      {"op":"add_node","node":{"id":"cert-assess","kind":"topic","label":"结业评估","parentId":"train-cert"}}
+    ]
+  },
+  {
+    "prompt": "我们 SaaS 产品的客服团队想整理客户反馈分类脑图，按反馈性质分成几个大类，每类给两三个具体小类，方便工单打标归类。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-mindmap-2",
+      "kind": "mindmap",
+      "title": "客户反馈分类体系",
+      "nodes": [
+        {"id":"root","kind":"topic","label":"客户反馈分类"},
+        {"id":"func","kind":"topic","label":"功能问题","parentId":"root"},
+        {"id":"func-defect","kind":"topic","label":"功能缺陷","parentId":"func"},
+        {"id":"func-perf","kind":"topic","label":"性能瓶颈","parentId":"func"},
+        {"id":"func-compat","kind":"topic","label":"兼容性问题","parentId":"func"},
+        {"id":"experience","kind":"topic","label":"体验建议","parentId":"root"},
+        {"id":"exp-ui","kind":"topic","label":"界面观感","parentId":"experience"},
+        {"id":"exp-nav","kind":"topic","label":"导航结构","parentId":"experience"},
+        {"id":"exp-copy","kind":"topic","label":"文案表达","parentId":"experience"},
+        {"id":"service","kind":"topic","label":"服务评价","parentId":"root"},
+        {"id":"svc-speed","kind":"topic","label":"响应速度","parentId":"service"},
+        {"id":"svc-quality","kind":"topic","label":"解决质量","parentId":"service"},
+        {"id":"svc-attitude","kind":"topic","label":"服务态度","parentId":"service"},
+        {"id":"expectation","kind":"topic","label":"需求期望","parentId":"root"},
+        {"id":"want-feature","kind":"topic","label":"新功能诉求","parentId":"expectation"},
+        {"id":"want-integration","kind":"topic","label":"集成诉求","parentId":"expectation"},
+        {"id":"want-custom","kind":"topic","label":"定制化诉求","parentId":"expectation"}
+      ],
+      "edges": [],
+      "lanes": [],
+      "phases": [],
+      "groups": []
+    },
+    "change": "在功能问题大类下增加数据类问题小类，细分为数据丢失和数据错误两种情形。",
+    "operations": [
+      {"op":"add_node","node":{"id":"func-data","kind":"topic","label":"数据类问题","parentId":"func"}},
+      {"op":"add_node","node":{"id":"data-loss","kind":"topic","label":"数据丢失","parentId":"func-data"}},
+      {"op":"add_node","node":{"id":"data-error","kind":"topic","label":"数据错误","parentId":"func-data"}}
+    ]
+  },
+  {
+    "prompt": "画一张企业数据治理的能力框架脑图，从数据标准、数据质量、数据安全、数据资产四个方面展开，每个方面列三个具体能力点。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-mindmap-3",
+      "kind": "mindmap",
+      "title": "数据治理能力框架",
+      "nodes": [
+        {"id":"root","kind":"topic","label":"数据治理能力框架"},
+        {"id":"standard","kind":"topic","label":"数据标准","parentId":"root"},
+        {"id":"std-metric","kind":"topic","label":"指标口径","parentId":"standard"},
+        {"id":"std-naming","kind":"topic","label":"命名规范","parentId":"standard"},
+        {"id":"std-code","kind":"topic","label":"编码规则","parentId":"standard"},
+        {"id":"quality","kind":"topic","label":"数据质量","parentId":"root"},
+        {"id":"qua-complete","kind":"topic","label":"完整性核查","parentId":"quality"},
+        {"id":"qua-accurate","kind":"topic","label":"准确性核查","parentId":"quality"},
+        {"id":"qua-timely","kind":"topic","label":"时效性核查","parentId":"quality"},
+        {"id":"security","kind":"topic","label":"数据安全","parentId":"root"},
+        {"id":"sec-grade","kind":"topic","label":"分级分类","parentId":"security"},
+        {"id":"sec-auth","kind":"topic","label":"权限管控","parentId":"security"},
+        {"id":"sec-mask","kind":"topic","label":"脱敏加密","parentId":"security"},
+        {"id":"asset","kind":"topic","label":"数据资产","parentId":"root"},
+        {"id":"ast-catalog","kind":"topic","label":"资产目录","parentId":"asset"},
+        {"id":"ast-lineage","kind":"topic","label":"血缘分析","parentId":"asset"},
+        {"id":"ast-value","kind":"topic","label":"价值评估","parentId":"asset"}
+      ],
+      "edges": [],
+      "lanes": [],
+      "phases": [],
+      "groups": []
+    },
+    "change": "在数据安全下补充合规审计和出境评估两个能力点，其余分支保持不变。",
+    "operations": [
+      {"op":"add_node","node":{"id":"sec-audit","kind":"topic","label":"合规审计","parentId":"security"}},
+      {"op":"add_node","node":{"id":"sec-crossborder","kind":"topic","label":"出境评估","parentId":"security"}}
+    ]
+  },
+  {
+    "prompt": "帮我搭一个竞品分析脑图框架，从产品能力、商业模式、市场表现、技术路线四个维度整理竞品信息，每个维度列两三个具体观察点。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-mindmap-4",
+      "kind": "mindmap",
+      "title": "竞品分析维度框架",
+      "nodes": [
+        {"id":"root","kind":"topic","label":"竞品分析维度"},
+        {"id":"product","kind":"topic","label":"产品能力","parentId":"root"},
+        {"id":"prd-core","kind":"topic","label":"核心功能","parentId":"product"},
+        {"id":"prd-eco","kind":"topic","label":"扩展生态","parentId":"product"},
+        {"id":"prd-release","kind":"topic","label":"更新节奏","parentId":"product"},
+        {"id":"business","kind":"topic","label":"商业模式","parentId":"root"},
+        {"id":"biz-pricing","kind":"topic","label":"定价策略","parentId":"business"},
+        {"id":"biz-profit","kind":"topic","label":"盈利模式","parentId":"business"},
+        {"id":"biz-target","kind":"topic","label":"目标客户","parentId":"business"},
+        {"id":"market","kind":"topic","label":"市场表现","parentId":"root"},
+        {"id":"mkt-share","kind":"topic","label":"市场份额","parentId":"market"},
+        {"id":"mkt-voice","kind":"topic","label":"用户口碑","parentId":"market"},
+        {"id":"mkt-channel","kind":"topic","label":"渠道覆盖","parentId":"market"},
+        {"id":"tech","kind":"topic","label":"技术路线","parentId":"root"},
+        {"id":"tech-arch","kind":"topic","label":"架构选型","parentId":"tech"},
+        {"id":"tech-open","kind":"topic","label":"开放接口","parentId":"tech"},
+        {"id":"tech-compliance","kind":"topic","label":"数据合规","parentId":"tech"}
+      ],
+      "edges": [],
+      "lanes": [],
+      "phases": [],
+      "groups": []
+    },
+    "change": "在市场表现维度下增加增长趋势观察点，细分为用户增长和收入增长。",
+    "operations": [
+      {"op":"add_node","node":{"id":"mkt-growth","kind":"topic","label":"增长趋势","parentId":"market"}},
+      {"op":"add_node","node":{"id":"growth-user","kind":"topic","label":"用户增长","parentId":"mkt-growth"}},
+      {"op":"add_node","node":{"id":"growth-revenue","kind":"topic","label":"收入增长","parentId":"mkt-growth"}}
+    ]
+  },
+  {
+    "prompt": "公司 HR 要设计新员工培训体系脑图，按培训内容分为企业文化、岗位技能、职业素养和导师制度四块，每块列两三个具体培训主题。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-mindmap-5",
+      "kind": "mindmap",
+      "title": "新员工培训体系",
+      "nodes": [
+        {"id":"root","kind":"topic","label":"新员工培训体系"},
+        {"id":"culture","kind":"topic","label":"企业文化","parentId":"root"},
+        {"id":"cul-value","kind":"topic","label":"价值观解读","parentId":"culture"},
+        {"id":"cul-history","kind":"topic","label":"发展历史","parentId":"culture"},
+        {"id":"cul-org","kind":"topic","label":"组织架构","parentId":"culture"},
+        {"id":"skill","kind":"topic","label":"岗位技能","parentId":"root"},
+        {"id":"skl-theory","kind":"topic","label":"专业知识","parentId":"skill"},
+        {"id":"skl-tool","kind":"topic","label":"工具使用","parentId":"skill"},
+        {"id":"skl-practice","kind":"topic","label":"实操演练","parentId":"skill"},
+        {"id":"manner","kind":"topic","label":"职业素养","parentId":"root"},
+        {"id":"man-comm","kind":"topic","label":"沟通协作","parentId":"manner"},
+        {"id":"man-time","kind":"topic","label":"时间管理","parentId":"manner"},
+        {"id":"man-secret","kind":"topic","label":"保密意识","parentId":"manner"},
+        {"id":"mentor","kind":"topic","label":"导师制度","parentId":"root"},
+        {"id":"mtr-duty","kind":"topic","label":"导师职责","parentId":"mentor"},
+        {"id":"mtr-pair","kind":"topic","label":"结对机制","parentId":"mentor"},
+        {"id":"mtr-talk","kind":"topic","label":"反馈面谈","parentId":"mentor"}
+      ],
+      "edges": [],
+      "lanes": [],
+      "phases": [],
+      "groups": []
+    },
+    "change": "新增考核认证一级分支，包括理论考试和实操考核两种形式，原有四块保持不变。",
+    "operations": [
+      {"op":"add_node","node":{"id":"assess","kind":"topic","label":"考核认证","parentId":"root"}},
+      {"op":"add_node","node":{"id":"assess-theory","kind":"topic","label":"理论考试","parentId":"assess"}},
+      {"op":"add_node","node":{"id":"assess-practice","kind":"topic","label":"实操考核","parentId":"assess"}}
+    ]
+  },
+  {
+    "prompt": "画电商数据平台的数据流架构图：商城订单系统、支付网关、仓储系统三个来源接入数据集成层，清洗建模后进入订单数据仓库，最后产出经营分析报告，仓库还要把补货建议回写仓储系统。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-dataflow-1",
+      "kind": "dataflow",
+      "title": "电商订单数据链路",
+      "nodes": [
+        {"id":"orders","kind":"card","label":"商城订单系统","description":"订单明细 售后记录"},
+        {"id":"payment","kind":"card","label":"支付网关","description":"支付流水 退款记录"},
+        {"id":"wms","kind":"card","label":"仓储系统","description":"发货状态 库存快照"},
+        {"id":"integrate","kind":"card","label":"数据集成接入","description":"定时抽取 字段映射 主键对齐"},
+        {"id":"warehouse","kind":"card","label":"订单数据仓库","description":"清洗去重 维度建模 分层存储"},
+        {"id":"report","kind":"card","label":"经营分析报告","description":"销售看板 复购分析 品类对比"}
+      ],
+      "edges": [
+        {"id":"e-orders","source":"orders","target":"integrate","label":"订单数据"},
+        {"id":"e-payment","source":"payment","target":"integrate","label":"支付流水"},
+        {"id":"e-wms","source":"wms","target":"integrate","label":"库存数据"},
+        {"id":"e-load","source":"integrate","target":"warehouse","label":"标准化数据"},
+        {"id":"e-report","source":"warehouse","target":"report","label":"主题宽表"},
+        {"id":"e-writeback","source":"warehouse","target":"wms","label":"补货建议","kind":"feedback"}
+      ],
+      "lanes": [],
+      "phases": [],
+      "groups": []
+    },
+    "change": "在数据入仓前增加数据质量校验环节，校验通过才入仓，异常数据回流接入层重新抽取。",
+    "operations": [
+      {"op":"add_node","node":{"id":"quality","kind":"card","label":"数据质量校验","description":"完整性核对 异常隔离"}},
+      {"op":"update_edge","id":"e-load","changes":{"target":"quality"}},
+      {"op":"add_edge","edge":{"id":"e-quality-pass","source":"quality","target":"warehouse","label":"校验通过"}},
+      {"op":"add_edge","edge":{"id":"e-quality-reject","source":"quality","target":"integrate","label":"异常重抽","kind":"feedback"}}
+    ]
+  },
+  {
+    "prompt": "画物联网设备监控平台的数据流：传感器数据经边缘网关接入流式计算引擎，实时异常触发告警推送，聚合指标和告警记录都进入时序数据归档。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-dataflow-2",
+      "kind": "dataflow",
+      "title": "物联网设备监控数据流",
+      "nodes": [
+        {"id":"sensors","kind":"card","label":"设备传感器","description":"温度 振动 电流采样"},
+        {"id":"gateway","kind":"card","label":"边缘采集网关","description":"协议转换 本地缓存"},
+        {"id":"stream","kind":"card","label":"流式计算引擎","description":"滑动窗口 阈值判定","badge":"实时"},
+        {"id":"alert","kind":"card","label":"实时告警推送","description":"分级通知 值班响应"},
+        {"id":"tsdb","kind":"card","label":"时序数据归档","description":"冷热分层 压缩存储"}
+      ],
+      "edges": [
+        {"id":"e-sample","source":"sensors","target":"gateway","label":"原始采样"},
+        {"id":"e-upload","source":"gateway","target":"stream","label":"采样数据"},
+        {"id":"e-alarm","source":"stream","target":"alert","label":"异常事件"},
+        {"id":"e-metrics","source":"stream","target":"tsdb","label":"聚合指标"},
+        {"id":"e-alarm-store","source":"alert","target":"tsdb","label":"告警记录"}
+      ],
+      "lanes": [],
+      "phases": [],
+      "groups": []
+    },
+    "change": "增加离线批量分析环节，从归档数据计算设备健康度，产出设备健康报告。",
+    "operations": [
+      {"op":"add_node","node":{"id":"batch","kind":"card","label":"批量健康分析","description":"健康评分 寿命预测","badge":"T+1"}},
+      {"op":"add_node","node":{"id":"health","kind":"card","label":"设备健康报告","description":"健康排名 维护建议"}},
+      {"op":"add_edge","edge":{"id":"e-batch","source":"tsdb","target":"batch","label":"历史时序"}},
+      {"op":"add_edge","edge":{"id":"e-health","source":"batch","target":"health","label":"分析结果"}}
+    ]
+  },
+  {
+    "prompt": "画会员营销的数据闭环：会员CRM、行为采集和交易系统的数据汇入客户数据平台，平台算好标签后由人群圈选引擎选出目标人群，营销触达执行后效果数据回流客户数据平台。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-dataflow-3",
+      "kind": "dataflow",
+      "title": "会员营销数据闭环",
+      "nodes": [
+        {"id":"crm","kind":"card","label":"会员CRM","description":"会员档案 积分记录"},
+        {"id":"behavior","kind":"card","label":"行为采集平台","description":"浏览点击 加购收藏"},
+        {"id":"trade","kind":"card","label":"交易系统","description":"订单明细 支付流水"},
+        {"id":"cdp","kind":"card","label":"客户数据平台","description":"身份合并 标签计算"},
+        {"id":"segment","kind":"card","label":"人群圈选引擎","description":"规则分群 画像洞察"},
+        {"id":"touch","kind":"card","label":"营销触达执行","description":"短信推送 优惠券发放"}
+      ],
+      "edges": [
+        {"id":"e-crm","source":"crm","target":"cdp","label":"会员数据"},
+        {"id":"e-behavior","source":"behavior","target":"cdp","label":"行为日志"},
+        {"id":"e-trade","source":"trade","target":"cdp","label":"交易数据"},
+        {"id":"e-segment","source":"cdp","target":"segment","label":"标签画像"},
+        {"id":"e-touch","source":"segment","target":"touch","label":"目标人群"},
+        {"id":"e-return","source":"touch","target":"cdp","label":"触达效果","kind":"feedback"}
+      ],
+      "lanes": [],
+      "phases": [],
+      "groups": []
+    },
+    "change": "在触达前增加合规授权校验，校验通过才能执行触达，未授权人群名单回写客户数据平台做屏蔽。",
+    "operations": [
+      {"op":"add_node","node":{"id":"consent","kind":"card","label":"合规授权校验","description":"授权核验 频控拦截"}},
+      {"op":"update_edge","id":"e-touch","changes":{"target":"consent"}},
+      {"op":"add_edge","edge":{"id":"e-consent-pass","source":"consent","target":"touch","label":"校验通过"}},
+      {"op":"add_edge","edge":{"id":"e-consent-back","source":"consent","target":"cdp","label":"屏蔽名单回写","kind":"feedback"}}
+    ]
+  },
+  {
+    "prompt": "画财务共享的数据流架构图：报销系统、预算系统和发票查验平台的数据汇入财务共享中心审核，通过后进入总账系统入账，每月产出财务分析报告，审核不通过的单据退回报销系统。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-dataflow-4",
+      "kind": "dataflow",
+      "title": "财务报销数据流",
+      "nodes": [
+        {"id":"expense","kind":"card","label":"报销系统","description":"报销单据 发票影像"},
+        {"id":"budget","kind":"card","label":"预算系统","description":"科目额度 占用快照"},
+        {"id":"invoice","kind":"card","label":"发票查验平台","description":"发票真伪 查验结果"},
+        {"id":"shared","kind":"card","label":"财务共享中心","description":"影像识别 合规审核"},
+        {"id":"ledger","kind":"card","label":"总账系统","description":"凭证生成 科目入账"},
+        {"id":"report","kind":"card","label":"财务分析报告","description":"费用分析 预算执行"}
+      ],
+      "edges": [
+        {"id":"e-expense","source":"expense","target":"shared","label":"报销单据"},
+        {"id":"e-budget","source":"budget","target":"shared","label":"额度数据"},
+        {"id":"e-invoice","source":"invoice","target":"shared","label":"查验结果"},
+        {"id":"e-book","source":"shared","target":"ledger","label":"合规单据"},
+        {"id":"e-report","source":"ledger","target":"report","label":"账务数据"},
+        {"id":"e-reject","source":"shared","target":"expense","label":"驳回退回","kind":"feedback"}
+      ],
+      "lanes": [],
+      "phases": [],
+      "groups": []
+    },
+    "change": "在入账前增加税务合规校验，校验通过再入总账，异常凭证退回共享中心复核。",
+    "operations": [
+      {"op":"add_node","node":{"id":"tax","kind":"card","label":"税务合规校验","description":"税率核对 抵扣合规"}},
+      {"op":"update_edge","id":"e-book","changes":{"target":"tax"}},
+      {"op":"add_edge","edge":{"id":"e-tax-pass","source":"tax","target":"ledger","label":"校验通过"}},
+      {"op":"add_edge","edge":{"id":"e-tax-back","source":"tax","target":"shared","label":"异常退回","kind":"feedback"}}
+    ]
+  },
+  {
+    "prompt": "画支付风控的数据流：支付交易系统和设备指纹服务的数据实时进入风控引擎评分，可疑交易进人工审核台复核，引擎输出风险处置结果，审核的误判样本回流引擎优化规则。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-dataflow-5",
+      "kind": "dataflow",
+      "title": "支付风控数据流",
+      "nodes": [
+        {"id":"txn","kind":"card","label":"支付交易系统","description":"交易流水 账户行为"},
+        {"id":"device","kind":"card","label":"设备指纹服务","description":"设备画像 环境特征"},
+        {"id":"engine","kind":"card","label":"实时风控引擎","description":"规则评分 模型打分","badge":"实时"},
+        {"id":"review","kind":"card","label":"人工审核台","description":"案件详情 证据材料"},
+        {"id":"result","kind":"card","label":"风险处置结果","description":"放行记录 拦截记录"}
+      ],
+      "edges": [
+        {"id":"e-txn","source":"txn","target":"engine","label":"实时交易"},
+        {"id":"e-device","source":"device","target":"engine","label":"设备特征"},
+        {"id":"e-review","source":"engine","target":"review","label":"可疑案件"},
+        {"id":"e-result","source":"engine","target":"result","label":"处置指令"},
+        {"id":"e-review-result","source":"review","target":"result","label":"审核结论"},
+        {"id":"e-sample","source":"review","target":"engine","label":"误判样本","kind":"feedback"}
+      ],
+      "lanes": [],
+      "phases": [],
+      "groups": []
+    },
+    "change": "接入风险名单库作为新的比对数据源，并把处置结果回写支付交易系统用于拦截执行。",
+    "operations": [
+      {"op":"add_node","node":{"id":"namelist","kind":"card","label":"风险名单库","description":"黑名单 灰名单"}},
+      {"op":"add_edge","edge":{"id":"e-list","source":"namelist","target":"engine","label":"名单数据"}},
+      {"op":"add_edge","edge":{"id":"e-enforce","source":"result","target":"txn","label":"处置回执","kind":"feedback"}}
+    ]
+  }
+]

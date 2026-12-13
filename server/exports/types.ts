@@ -8,6 +8,11 @@ export type NativeExportFormat=typeof EXPORT_FORMATS[number]
 export const nativeExportFormats=(project:NativeDrawingProject):readonly NativeExportFormat[]=>isNativeCanvasProject(project)?['png','svg','drawio','project.json']:EXPORT_FORMATS
 export type NativeExportFiles<T>=Record<Exclude<NativeExportFormat,'json'>,T>&Partial<Record<'json',T>>
 export type NativeExportStatus='queued'|'running'|'succeeded'|'failed'
+/** Durable backpressure bounds. Each queued row carries an immutable snapshot,
+ * so an unbounded queue is also unbounded SQLite/memory work while a renderer is
+ * degraded. Idempotent replays are answered before these limits are checked. */
+export const NATIVE_EXPORT_QUEUE_WORKSPACE_LIMIT=16
+export const NATIVE_EXPORT_QUEUE_STORE_LIMIT=64
 export interface NativeExportOptions {scale?:number;background?:'white'|'transparent'}
 export interface NativeExportFile {filename:string;mediaType:string;bytes:number;sha256:string}
 export interface NativeExportManifest {

@@ -154,5 +154,5 @@ test('Markdown and modern XMind produce editable topic trees with explicit unsup
  const s=await setup();try{const result=await s.imports.commitItem({batchId:'outline',itemId:'xmind',requestId:'outline',source:{format:'content',data:row.data!},target:{groupId:null}},s.root);assert.equal((result.record.document as any).content.nodes[1].parentId,'topic_0')}finally{await cleanup(s.dir)}
  const invalid=await identifyImportCandidates([file('notes.md','# 标题\n正文')]);assert.equal(invalid[0].status,'unsupported');assert.match(invalid[0].reason!,/仅支持/)
  const multi=zipSync({'content.json':strToU8(JSON.stringify([{rootTopic:{title:'一'}},{rootTopic:{title:'二'}}]))})
- const [multiRow]=await identifyImportCandidates([{file:{name:'multi.xmind',size:multi.length,arrayBuffer:async()=>Uint8Array.from(multi).buffer},path:'multi.xmind'}]);assert.equal(multiRow.status,'unsupported');assert.match(multiRow.reason!,/单张/)
+ const multiRows=await identifyImportCandidates([{file:{name:'multi.xmind',size:multi.length,arrayBuffer:async()=>Uint8Array.from(multi).buffer},path:'multi.xmind'}]);assert.equal(multiRows.length,2);assert.ok(multiRows.every(r=>r.status==='ready'));assert.ok(multiRows.every(r=>r.part?.kind==='sheet'));assert.notEqual(multiRows[0].sourceId,multiRows[1].sourceId)
 })

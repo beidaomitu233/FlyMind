@@ -6,7 +6,7 @@ import {StringDecoder} from 'node:string_decoder'
 import {dirname,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {drawioStaticRouter} from '../native-routes'
-import {DRAWIO_VERSION} from '../../src/drawing/engine/constants'
+import {DRAWIO_VERSION,DRAWIO_HOST_ASSET_PATH} from '../../src/drawing/engine/constants'
 import {RUNTIME_FONT_FILE,RUNTIME_FONT_SHA256,RUNTIME_BROWSER_REVISION} from '../../src/drawing/engine/runtime-assets'
 import {NativeRenderError,type RuntimeAssetPaths} from './types'
 import {PACKAGE_ROOT} from '../package-paths'
@@ -63,7 +63,7 @@ export async function verifyBrowserFonts(fontRoot:string){
 }
 /** Root mount: app.use(runtimeAssetsRouter()). No parent-directory fallback. */
 export function runtimeAssetsRouter(assets=resolveRuntimeAssets()){
- const router=Router();try{router.use(`/drawio/v${DRAWIO_VERSION}`,drawioStaticRouter(assets.drawioRoot,{immutable:true}));router.use('/drawio',drawioStaticRouter(assets.drawioRoot))}catch{throw new NativeRenderError('DRAWIO_MISSING',`${assets.drawioRoot}；运行 node scripts/setup-drawio-runtime.mjs`)}
+ const router=Router();try{router.use(`/drawio/${DRAWIO_HOST_ASSET_PATH}`,drawioStaticRouter(assets.drawioRoot,{immutable:true}));router.use(`/drawio/v${DRAWIO_VERSION}`,drawioStaticRouter(assets.drawioRoot,{immutable:true}));router.use('/drawio',drawioStaticRouter(assets.drawioRoot))}catch{throw new NativeRenderError('DRAWIO_MISSING',`${assets.drawioRoot}；运行 node scripts/setup-drawio-runtime.mjs`)}
  router.get(`/runtime-assets/fonts/${RUNTIME_FONT_FILE}`,(_req,res)=>{res.setHeader('Content-Type','font/otf');res.setHeader('Cache-Control','public, max-age=31536000, immutable');res.sendFile(resolve(assets.fontRoot,RUNTIME_FONT_FILE))})
  router.get('/runtime-assets/fonts/web/:file',async(req,res,next)=>{
   const file=BROWSER_FONT_MANIFEST.files.find(f=>f.file===req.params.file)

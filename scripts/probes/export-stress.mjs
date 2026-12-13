@@ -79,32 +79,37 @@ const pickKind=i=>diagramOpt==='mixed'?[...KINDS,'technical'][i%(KINDS.length+1)
 const assets=resolveRuntimeAssets()
 async function treeSnapshot(){
  if(process.platform!=='win32')return {processes:[],treeRSS:0,browserRSS:0,nodeChildRSS:0}
- const command=`$all=Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,WorkingSetSize,PeakWorkingSetSize; $ids=@(${process.pid}); do {$next=@($all | Where-Object { $_.ProcessId -ne $PID -and $ids -contains $_.ParentProcessId -and $ids -notcontains $_.ProcessId } | ForEach-Object {$_.ProcessId});$ids+=$next} while($next.Count); @($all | Where-Object {$ids -contains $_.ProcessId}) | ConvertTo-Json -Compress`
+ const command=`$all=Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,WorkingSetSize,PeakWorkingSetSize; $procs=@{}; Get-Process | ForEach-Object { $procs[[int]($_.Id)]=$_ }; $perf=@{}; Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | ForEach-Object { $perf[[int]($_.IDProcess)]=$_ }; $ids=@(${process.pid}); do {$next=@($all | Where-Object { $_.ProcessId -ne $PID -and $ids -contains $_.ParentProcessId -and $ids -notcontains $_.ProcessId } | ForEach-Object {$_.ProcessId});$ids+=$next} while($next.Count); @($all | Where-Object {$ids -contains $_.ProcessId} | ForEach-Object { $p=$perf[[int]($_.ProcessId)]; $gp=$procs[[int]($_.ProcessId)]; $_ | Select-Object ProcessId,ParentProcessId,Name,WorkingSetSize,PeakWorkingSetSize,@{n='PrivateBytes';e={if($gp){$gp.PrivateMemorySize64}else{$p.PrivateBytes}}},@{n='PageFileBytesPeak';e={$p.PageFileBytesPeak}},@{n='WorkingSetPrivate';e={$p.WorkingSetPrivate}} }) | ConvertTo-Json -Compress`
  const {stdout}=await exec('powershell.exe',['-NoProfile','-NonInteractive','-Command',command],{windowsHide:true,maxBuffer:8*1024*1024,timeout:15000})
  const parsed=JSON.parse(stdout||'[]'),list=(Array.isArray(parsed)?parsed:[parsed]).filter(p=>p&&typeof p.ProcessId==='number')
- const processes=list.map(p=>({pid:p.ProcessId,parent:p.ParentProcessId,name:String(p.Name||''),rss:Number(p.WorkingSetSize)||0,peakWS:(Number(p.PeakWorkingSetSize)||0)*1024}))
+ const processes=list.map(p=>({pid:p.ProcessId,parent:p.ParentProcessId,name:String(p.Name||''),rss:Number(p.WorkingSetSize)||0,peakWS:(Number(p.PeakWorkingSetSize)||0)*1024,privateBytes:Number(p.PrivateBytes)||0,privateBytesPeak:Number(p.PageFileBytesPeak)||0,workingSetPrivate:Number(p.WorkingSetPrivate)||0}))
  const treeRSS=processes.reduce((s,p)=>s+p.rss,0)
  const browserRSS=processes.filter(p=>/headless|chrome|chromium/i.test(p.name)).reduce((s,p)=>s+p.rss,0)
  const nodeChildRSS=processes.filter(p=>/node\.exe/i.test(p.name)&&p.pid!==process.pid).reduce((s,p)=>s+p.rss,0)
- return {processes,treeRSS,browserRSS,nodeChildRSS}
+ const treePrivateBytes=processes.reduce((s,p)=>s+p.privateBytes,0),browserPrivateBytes=processes.filter(p=>/headless|chrome|chromium/i.test(p.name)).reduce((s,p)=>s+p.privateBytes,0),treeWorkingSetPrivate=processes.reduce((s,p)=>s+p.workingSetPrivate,0)
+ return {processes,treeRSS,browserRSS,nodeChildRSS,treePrivateBytes,browserPrivateBytes,treeWorkingSetPrivate}
 }
 const samples=[]
 let sampling=false,sampleError=0
 async function samplerLoop(){
  while(sampling){
   const t=Date.now()
-  try{const snap=await treeSnapshot();samples.push({t,treeRSS:snap.treeRSS,browserRSS:snap.browserRSS,nodeChildRSS:snap.nodeChildRSS,freeMB:Math.round(freemem()/MiB),procs:snap.processes.map(p=>({pid:p.pid,name:p.name,rss:p.rss,peakWS:p.peakWS})).sort((a,b)=>b.rss-a.rss).slice(0,10)})}
-  catch(e){sampleError++;samples.push({t,treeRSS:0,browserRSS:0,nodeChildRSS:0,freeMB:Math.round(freemem()/MiB),sampleError:String(e.message||e).slice(0,120)})}
+  try{const snap=await treeSnapshot();samples.push({t,treeRSS:snap.treeRSS,browserRSS:snap.browserRSS,nodeChildRSS:snap.nodeChildRSS,treePrivateBytes:snap.treePrivateBytes,browserPrivateBytes:snap.browserPrivateBytes,treeWorkingSetPrivate:snap.treeWorkingSetPrivate,freeMB:Math.round(freemem()/MiB),procs:snap.processes.map(p=>({pid:p.pid,name:p.name,rss:p.rss,peakWS:p.peakWS,privateBytes:p.privateBytes,privateBytesPeak:p.privateBytesPeak,workingSetPrivate:p.workingSetPrivate})).sort((a,b)=>b.rss-a.rss).slice(0,10)})}
+  catch(e){sampleError++;samples.push({t,treeRSS:0,browserRSS:0,nodeChildRSS:0,treePrivateBytes:0,browserPrivateBytes:0,treeWorkingSetPrivate:0,freeMB:Math.round(freemem()/MiB),sampleError:String(e.message||e).slice(0,120)})}
   const spent=Date.now()-t;if(spent<sampleMs)await sleep(sampleMs-spent)
  }
 }
 function peakBetween(t0,t1){
- let peak=0,browserPeak=0,minFree=Infinity,peakProcs=[]
- for(const s of samples)if(s.t>=t0-50&&s.t<=t1+50){if(s.treeRSS>peak){peak=s.treeRSS;peakProcs=s.procs||[]}if(s.browserRSS>browserPeak)browserPeak=s.browserRSS;if(s.freeMB<minFree)minFree=s.freeMB}
- return {peakTreeRSS:peak,peakBrowserRSS:browserPeak,minFreeMB:minFree===Infinity?undefined:minFree,peakProcs}
+ let peak=0,browserPeak=0,privatePeak=0,browserPrivatePeak=0,workingSetPrivatePeak=0,minFree=Infinity,peakProcs=[]
+ for(const s of samples)if(s.t>=t0-50&&s.t<=t1+50){if(s.treeRSS>peak){peak=s.treeRSS;peakProcs=s.procs||[]}if(s.browserRSS>browserPeak)browserPeak=s.browserRSS;if(s.treePrivateBytes>privatePeak)privatePeak=s.treePrivateBytes;if(s.browserPrivateBytes>browserPrivatePeak)browserPrivatePeak=s.browserPrivateBytes;if(s.treeWorkingSetPrivate>workingSetPrivatePeak)workingSetPrivatePeak=s.treeWorkingSetPrivate;if(s.freeMB<minFree)minFree=s.freeMB}
+ return {peakTreeRSS:peak,peakBrowserRSS:browserPeak,peakTreePrivateBytes:privatePeak,peakBrowserPrivateBytes:browserPrivatePeak,peakTreeWorkingSetPrivate:workingSetPrivatePeak,minFreeMB:minFree===Infinity?undefined:minFree,peakProcs}
 }
 // Per-run peak windows are approximate: poll interval can exceed a fast run.
 const peakOfRun=(t0,t1)=>peakBetween(t0-600,t1+600)
+async function memorySnapshotMB(){
+ const snap=await treeSnapshot()
+ return {treeRSSMB:Math.round(snap.treeRSS/MiB),browserRSSMB:Math.round(snap.browserRSS/MiB),nodeChildRSSMB:Math.round(snap.nodeChildRSS/MiB),treePrivateBytesMB:Math.round(snap.treePrivateBytes/MiB),browserPrivateBytesMB:Math.round(snap.browserPrivateBytes/MiB),treeWorkingSetPrivateMB:Math.round(snap.treeWorkingSetPrivate/MiB),processes:snap.processes.length,procs:snap.processes.map(p=>({pid:p.pid,name:p.name,rssMB:Math.round(p.rss/MiB),privateBytesMB:Math.round(p.privateBytes/MiB),workingSetPrivateMB:Math.round(p.workingSetPrivate/MiB)})).sort((a,b)=>b.rssMB-a.rssMB).slice(0,10)}
+}
 
 // ---------- zombie browser cleanup ----------
 const ownedPids=new Set(),liveRenderers=new Set()
@@ -116,10 +121,10 @@ async function closeRenderer(renderer){
  trackBrowser(renderer);try{await renderer.close()}catch{}
  for(const pid of [...ownedPids])if(!alive(pid))ownedPids.delete(pid)
 }
-async function sweepZombies(){
+async function sweepZombies({scanProfiles=true}={}){
  const killed=[]
  for(const pid of [...ownedPids]){if(alive(pid)){await killTree(pid);killed.push(pid)}ownedPids.delete(pid)}
- if(process.platform==='win32'){
+ if(scanProfiles&&process.platform==='win32'){
   // Fixed headless shell + per-render temp profile marker: precise to our renders.
   const command=`$exe=$env:FM_BROWSER_EXE; Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $exe -and $_.CommandLine -like '*flymind-render-browser-*' } | Select-Object ProcessId | ConvertTo-Json -Compress`
   try{
@@ -261,13 +266,16 @@ try{
   const stageEnd=Date.now()
   // lane teardown + zombie check
   for(const lane of lanes)await closeLane(lane)
-  const killed=await sweepZombies()
+  // A shared pool renderer intentionally survives lane teardown between stages;
+  // do not misclassify its live temp-profile children as zombies. Profile-wide
+  // orphan scanning is valid only after that shared renderer has been closed.
+  const killed=await sweepZombies({scanProfiles:!shared.pool&&!shared.renderer})
   const succeeded=runs.filter(r=>r.status==='succeeded'),failed=runs.filter(r=>r.status!=='succeeded')
   const errors={};for(const r of failed){const c=r.error?.code||'UNKNOWN';errors[c]=(errors[c]||0)+1}
   const mem=peakBetween(stageStart,stageEnd)
   const s={spec:stage.spec,concurrency:stage.concurrency,roundsPerLane:stage.rounds,runs:runs.length,succeeded:succeeded.length,failed:failed.length,errors,
    latencyMs:stats(runs.map(r=>r.totalMs)),createMs:stats(runs.map(r=>r.createMs).filter(Number.isFinite)),enqueueMs:stats(runs.map(r=>r.enqueueMs).filter(Number.isFinite)),drainMs:stats(runs.map(r=>r.drainMs).filter(Number.isFinite)),
-   memory:{peakTreeRSSMB:Math.round(mem.peakTreeRSS/MiB),peakBrowserRSSMB:Math.round(mem.peakBrowserRSS/MiB),minFreeMB:mem.minFreeMB,peakProcs:mem.peakProcs},
+   memory:{peakTreeRSSMB:Math.round(mem.peakTreeRSS/MiB),peakBrowserRSSMB:Math.round(mem.peakBrowserRSS/MiB),peakTreePrivateBytesMB:Math.round(mem.peakTreePrivateBytes/MiB),peakBrowserPrivateBytesMB:Math.round(mem.peakBrowserPrivateBytes/MiB),peakTreeWorkingSetPrivateMB:Math.round(mem.peakTreeWorkingSetPrivate/MiB),minFreeMB:mem.minFreeMB,peakProcs:mem.peakProcs},
    zombiePidsKilled:killed,stageWallMs:stageEnd-stageStart,
    runsDetail:runs}
   report.stages.push(s)
@@ -278,10 +286,17 @@ try{
   samples.length=0
  }
  sampling=false
- // final teardown of shared resources
+ // final teardown of shared resources, with an explicit release measurement.
+ // TASK-014 cares about post-completion release, not only peak admission.
+ const beforeFinalClose=await memorySnapshotMB().catch(error=>({error:String(error?.message??error)}))
  if(shared.pool)await shared.pool.close().catch(()=>{})
  for(const r of liveRenderers)await closeRenderer(r)
+ const afterRendererClose=await memorySnapshotMB().catch(error=>({error:String(error?.message??error)}))
+ await sleep(750)
+ const afterSettle=await memorySnapshotMB().catch(error=>({error:String(error?.message??error)}))
  const killed=await sweepZombies();if(killed.length)report.warnings.push('killed leftover browser pids: '+killed.join(','))
+ const afterZombieSweep=await memorySnapshotMB().catch(error=>({error:String(error?.message??error)}))
+ report.memoryRelease={beforeFinalClose,afterRendererClose,afterSettle,afterZombieSweep,zombiePidsKilled:killed}
  report.ok=!aborted
  // ---------- summary table ----------
  const rows=[['stage','C','R','runs','ok','fail','success%','p50 ms','max ms','peakRSS MB','minFree MB','errors']]

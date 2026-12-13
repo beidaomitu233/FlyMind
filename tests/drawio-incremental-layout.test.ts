@@ -114,6 +114,12 @@ for(const orientation of ['vertical','horizontal']as const)test(`flow ${orientat
  unchanged(old,n);assert.deepEqual(inspectNativeLayout(n),[]);assert.ok(orientation==='vertical'?added.y<last.y+last.h:added.x<last.x+last.w);assert.ok(Math.hypot(added.x-s.x,added.y-s.y)<800)
 })
 
+for(const orientation of ['vertical','horizontal']as const)test(`flow ${orientation}: inserting review into the second edge keeps it before end without routing defects`,async()=>{
+ const base=await project('flowchart',orientation),old=nodeSnapshot(base),engine=await patchDrawio(base,[{op:'add_node',node:{id:'review',kind:'task',label:'复核资料'}},{op:'update_edge',id:'b',changes:{target:'review'}},{op:'add_edge',edge:{id:'review-end',source:'review',target:'end'}}]),n=parseNative(engine.xml),added=absoluteRouteBox(n,mainEntry(n,'node','review')),last=absoluteRouteBox(n,mainEntry(n,'node','end'))
+ const addedAxis=orientation==='vertical'?added.y+added.h/2:added.x+added.w/2,successorAxis=orientation==='vertical'?last.y:last.x
+ unchanged(old,n);assert.deepEqual(inspectNativeLayout(n),[]);assert.ok(orientation==='vertical'?added.y<last.y:added.x<last.x);assert.ok(addedAxis<successorAxis)
+})
+
 test('mindmap new topic uses its actual parent neighborhood and retains existing branch geometry',async()=>{
  const base=await project('mindmap','horizontal'),before=nodeSnapshot(base),engine=await patchDrawio(base,[{op:'add_node',node:{id:'new-topic',kind:'topic',label:'检查条件',parentId:'root'}}]),n=parseNative(engine.xml)
  unchanged(before,n);assert.deepEqual(inspectNativeLayout(n),[]);assert.equal((await projectDrawio(engine.xml)).content.nodes.find(node=>node.id==='new-topic')?.parentId,'root')

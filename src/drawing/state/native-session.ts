@@ -121,7 +121,7 @@ export class NativeSaveSession {
     this.running=running
     return running
   }
-  private async pump(generation:number):Promise<void>{
+  private async pump(generation:number,retryObserved?:NativeDrawingRecord):Promise<void>{
     while(this.active(generation)){
       if(!this.inflight&&!this.dirty){await this.waitForBackup();if(!this.active(generation))return;this.status='ready';this.emit();return}
       if(!this.inflight){this.inflight={seq:this.latestSeq,request:{xml:this.latestXML,expectedRevision:this.baseRevision,requestId:this.options.requestId?.()||uuid()}};this.touch()}
@@ -151,14 +151,29 @@ export class NativeSaveSession {
         throw failure
       }
       if(!this.active(generation)||this.inflight!==pending)return
+      // An exact retry can legitimately return the original idempotent receipt
+      // after another writer has already advanced the server. Never treat that
+      // historical receipt as the current revision or clear the recovery draft.
+      const observedRetrySnapshot=retryObserved
+      const replayedBehindRetrySnapshot=observedRetrySnapshot!==undefined&&record.revision<observedRetrySnapshot.revision
+      // The preflight snapshot only disambiguates the replayed request that was
+      // already in flight when retry() began; later queued edits are new writes.
+      retryObserved=undefined
       this.baseRevision=record.revision;this.acknowledgedXML=this.options.reconcileRecord?record.document.rendering.engine.xml:pending.request.xml;this.acknowledgedSeq=pending.seq;this.inflight=undefined
       if(this.options.reconcileRecord){
         // Durably distinguish a known ACK from an uncertain network request BEFORE
         // any asynchronous editor work. Recovery must never replay this request.
         this.acknowledgedPending=structuredClone(pending);this.reconcileBlocked=true;this.touch();await this.persist()
         if(!this.active(generation))return
-        await this.reconcile(pending.request.xml,record,generation)
+        await this.reconcile(pending.request.xml,replayedBehindRetrySnapshot?observedRetrySnapshot!:record,generation)
         if(!this.active(generation))return
+      }else if(replayedBehindRetrySnapshot){
+        const failure=new NativeApiError('原请求已确认，但远端已有更新的修订；请保留草稿并合并后再保存',409,'REVISION_CONFLICT',observedRetrySnapshot!.revision)
+        this.error=failure;this.status='conflict';this.touch();this.emit()
+        await this.persist()
+        if(!this.active(generation))return
+        try{this.options.onAcknowledged?.({request:structuredClone(pending.request),record:structuredClone(record),seq:pending.seq,hasNewerEdits:this.latestSeq>pending.seq})}catch{/* An observer failure cannot undo a known server commit. */}
+        throw failure
       }
       this.status=this.dirty?'dirty':'ready';this.error=undefined;this.touch();this.emit()
       // Move/clear the old baseRevision key atomically before submitting the next edit.
@@ -216,12 +231,13 @@ export class NativeSaveSession {
     this.running=running;return running
   }
   private async retryPump(generation:number):Promise<void>{
+    let remote:NativeDrawingRecord
     try{
       const health=await this.options.transport.health()
       if(!this.active(generation))return
       if(health.dataRootId!==this.dataRootId)throw new NativeApiError('工作区身份已改变，请另存恢复数据',409,'WORKSPACE_MISMATCH')
       if(!health.capabilities.nativePilot||!health.capabilities.nativeDocumentWrites)throw new NativeApiError('Native pilot 未启用',404,'NATIVE_PILOT_DISABLED')
-      const remote=await this.options.transport.get(this.diagramId)
+      remote=await this.options.transport.get(this.diagramId)
       if(!this.active(generation))return
       checkRecord(remote,this.diagramId)
       if(this.inflight?remote.revision<this.inflight.request.expectedRevision:remote.revision!==this.baseRevision){
@@ -236,7 +252,7 @@ export class NativeSaveSession {
     this.error=undefined;this.status=this.dirty?'dirty':'ready';this.touch();this.emit()
     await this.persist()
     if(!this.active(generation))return
-    return this.pump(generation)
+    return this.pump(generation,remote)
   }
   async close():Promise<void>{
     if(this.closed)return this.persistTail

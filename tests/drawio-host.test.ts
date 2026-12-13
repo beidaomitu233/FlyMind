@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {DrawioHostController,HOST_STARTUP_TIMEOUT_MS,HOST_PREPARATION_TIMEOUT_MS,MAX_HOST_MESSAGE_BYTES,MAX_HOST_XML_BYTES,type HostXML,type HostError} from '../src/drawing/engine/drawio-host/controller'
+import {DrawioHostController,HOST_STARTUP_TIMEOUT_MS,HOST_PREPARATION_TIMEOUT_MS,MAX_HOST_MESSAGE_BYTES,MAX_HOST_XML_BYTES,requiresDrawioCompatibilityScripts,type HostXML,type HostError} from '../src/drawing/engine/drawio-host/controller'
 import {businessLibraryConfiguration,drawioHostURL} from '../src/drawing/engine/drawio-host/library'
 import {OPEN_STAGES,hostPhaseStage} from '../src/drawing/ui/boot-stages'
 import {hasUncommittedNativeText} from '../src/drawing/engine/drawio-host/editing'
@@ -68,7 +68,52 @@ function setup(extra:Partial<ConstructorParameters<typeof DrawioHostController>[
  return {controller,source,sent,xmlEvents,errors,ready,requests,receive,boot}
 }
 test('ordered configure/init/load handshake sends initial document once; duplicate and out-of-order events cannot reload',async()=>{
- const h=setup();try{h.receive({event:'init'});h.receive({event:'load',xml});assert.equal(h.sent.length,0);await assert.rejects(h.controller.captureXML(),{code:'NOT_READY'});h.boot();assert.deepEqual(h.sent.map(m=>m.action),['configure','load']);assert.equal(h.sent[1].autosave,1);assert.equal(h.sent[1].xml,xml);assert.deepEqual(h.ready,['session-a']);h.boot();assert.equal(h.sent.length,2)}finally{h.controller.dispose()}
+ const h=setup();try{h.receive({event:'init'});h.receive({event:'load',xml});assert.equal(h.sent.length,0);await assert.rejects(h.controller.captureXML(),{code:'NOT_READY'});h.boot();assert.equal(h.sent[0].config.noAutoFocus,true);assert.deepEqual(h.sent.map(m=>m.action),['configure','load']);assert.equal(h.sent[1].autosave,1);assert.equal(h.sent[1].xml,xml);assert.deepEqual(h.ready,['session-a']);h.boot();assert.equal(h.sent.length,2)}finally{h.controller.dispose()}
+})
+test('a booting engine can adopt the real target before first load, but never after load starts',()=>{
+ const adopted=xml.replace('<mxCell id="0"/>','<mxCell id="0"/><mxCell id="target" parent="0" value="真实目标"/>')
+ for(const phase of ['configure','init'] as const){
+  const h=setup();try{
+   if(phase==='init')h.receive({event:'configure'})
+   assert.equal(h.controller.adoptInitialDocument({sessionKey:'session-target',initialXML:adopted,title:'真实目标'}),true)
+   if(phase==='configure')h.receive({event:'configure'})
+   h.receive({event:'init'})
+   assert.equal(h.controller.adoptInitialDocument({sessionKey:'session-late',initialXML:xml}),false)
+   h.receive({event:'load',xml:adopted})
+   assert.deepEqual(h.sent.map(m=>m.action),['configure','load'])
+   assert.equal(h.sent[1].xml,adopted);assert.equal(h.sent[1].title,'真实目标')
+   assert.deepEqual(h.ready,['session-target'])
+  }finally{h.controller.dispose()}
+ }
+ const late=setup();late.boot();assert.equal(late.controller.adoptInitialDocument({sessionKey:'session-late',initialXML:xml}),false);late.controller.dispose()
+})
+test('a deferred warm spare can be adopted during load before any dummy document bytes are posted',t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ const adopted=xml.replace('<mxCell id="0"/>','<mxCell id="0"/><mxCell id="target" parent="0" value="真实目标"/>')
+ const h=setup({deferInitialLoadMs:5000})
+ try{
+  h.receive({event:'configure'});h.receive({event:'init'})
+  assert.deepEqual(h.sent.map(m=>m.action),['configure'])
+  assert.equal(h.controller.adoptInitialDocument({sessionKey:'session-target',initialXML:adopted,title:'真实目标'}),true)
+  assert.deepEqual(h.sent.map(m=>m.action),['configure','load'])
+  assert.equal(h.sent[1].xml,adopted)
+  t.mock.timers.tick(5000)
+  assert.equal(h.sent.filter(m=>m.action==='load').length,1,'adoption must cancel the deferred placeholder load')
+  h.receive({event:'load',xml:adopted})
+  assert.deepEqual(h.ready,['session-target'])
+ }finally{h.controller.dispose();t.mock.timers.reset()}
+})
+test('an unadopted deferred warm spare eventually completes its placeholder load and then becomes immutable',t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ const h=setup({deferInitialLoadMs:5000})
+ try{
+  h.receive({event:'configure'});h.receive({event:'init'})
+  assert.deepEqual(h.sent.map(m=>m.action),['configure'])
+  t.mock.timers.tick(4999);assert.equal(h.sent.length,1)
+  t.mock.timers.tick(1);assert.deepEqual(h.sent.map(m=>m.action),['configure','load'])
+  assert.equal(h.controller.adoptInitialDocument({sessionKey:'session-late',initialXML:xml}),false)
+  h.receive({event:'load',xml});assert.deepEqual(h.ready,['session-a'])
+ }finally{h.controller.dispose();t.mock.timers.reset()}
 })
 test('selected fonts are sent only when explicitly supplied by the render host',()=>{
  const h=setup({fontFamilies:['Noto Sans CJK SC'],fontSubset:['FlyMindCJKWeb-core.woff2']})
@@ -107,7 +152,7 @@ test('uncommitted text DOM check is conservative on read failure and tests visib
  assert.equal(hasUncommittedNativeText(()=>null),true);assert.equal(hasUncommittedNativeText(()=>{throw Error('cross-origin')}),true);assert.equal(hasUncommittedNativeText(()=>doc([])),false);const editor={isConnected:true,getClientRects:()=>[{}]};assert.equal(hasUncommittedNativeText(()=>doc([editor])),true);assert.equal(hasUncommittedNativeText(()=>doc([editor],{display:'none',visibility:'visible'})),false);assert.equal(hasUncommittedNativeText(()=>doc([{...editor,getClientRects:()=>[]}])),false)
 })
 test('inline offline library has all eight visible business labels, intent metadata and no preallocated identity',()=>{
- const config=businessLibraryConfiguration(),items=config.libraries[0].entries[0].libs[0].data;assert.equal(items.length,8);for(const [i,kind] of ['task','decision','start','end','module','topic','card','note'].entries()){assert.ok(items[i].xml.includes(`fmKind="${kind}"`));assert.ok(items[i].xml.includes('fmType="node"'));assert.ok(!items[i].xml.includes('fmId='));assert.ok(items[i].xml.includes(`label="${items[i].title}"`))}assert.ok(items[7].xml.includes('text;strokeColor=none;fillColor=none;'));assert.ok(!items[7].xml.includes('#eef0ff'));assert.equal(items[7].w,240);assert.equal(items[7].h,72);const u=new URL(drawioHostURL('http://localhost:5178'));assert.equal(u.origin,'http://localhost:5178');assert.equal(u.pathname,'/drawio/v31.5.3/index.html');assert.equal(u.searchParams.get('offline'),'1');assert.equal(u.searchParams.get('configure'),'1')
+ const config=businessLibraryConfiguration(),items=config.libraries[0].entries[0].libs[0].data;assert.equal(items.length,8);for(const [i,kind] of ['task','decision','start','end','module','topic','card','note'].entries()){assert.ok(items[i].xml.includes(`fmKind="${kind}"`));assert.ok(items[i].xml.includes('fmType="node"'));assert.ok(!items[i].xml.includes('fmId='));assert.ok(items[i].xml.includes(`label="${items[i].title}"`))}assert.ok(items[7].xml.includes('text;strokeColor=none;fillColor=none;'));assert.ok(!items[7].xml.includes('#eef0ff'));assert.equal(items[7].w,240);assert.equal(items[7].h,72);const u=new URL(drawioHostURL('http://localhost:5178'));assert.equal(u.origin,'http://localhost:5178');assert.equal(u.pathname,'/drawio/v31.5.3-fm1/index.html');assert.equal(u.searchParams.get('offline'),'1');assert.equal(u.searchParams.get('configure'),'1')
 })
 test('invalid initial origin/document and failed load reject without ready',()=>{
  for(const extra of [{origin:'*'},{origin:'http://localhost:5178/path'},{initialXML:''},{initialXML:'中'.repeat(MAX_HOST_XML_BYTES/2)}])assert.throws(()=>setup(extra));const h=setup();h.receive({event:'configure'});h.receive({event:'init'});h.receive({event:'load',xml:null});assert.equal(h.errors.at(-1)?.code,'INVALID_LOAD');assert.equal(h.ready.length,0);h.controller.dispose()
@@ -137,6 +182,29 @@ test('ordinary documents skip eager MathJax but mathematical documents retain na
  assert.equal(new URL(drawioHostURL('http://localhost',xml)).searchParams.get('math'),'0')
  assert.equal(new URL(drawioHostURL('http://localhost',xml.replace('<mxGraphModel>','<mxGraphModel math="1">'))).searchParams.has('math'),false)
  assert.equal(new URL(drawioHostURL('http://localhost')).searchParams.has('math'),false)
+ assert.equal(new URL(drawioHostURL('http://localhost',xml)).searchParams.get('fmCoreOnly'),'1')
+})
+
+test('core native documents do not invoke the lazy drawio compatibility bundles',()=>{
+ assert.equal(requiresDrawioCompatibilityScripts(xml),false)
+ assert.equal(requiresDrawioCompatibilityScripts('<mxGraphModel><root><mxCell style="shape=mxgraph.aws4.ec2;"/></root></mxGraphModel>'),true)
+ assert.equal(requiresDrawioCompatibilityScripts('<mxGraphModel><root><mxCell style="rounded=1;shape=stencil(abc);"/></root></mxGraphModel>'),true)
+ let calls=0
+ const source={flyMindLoadDrawioExtensions:()=>{calls++;return Promise.resolve()}}
+ const h=setup({initializedEngine:true,source:()=>source})
+ try{assert.equal(calls,0);assert.deepEqual(h.sent.map(m=>m.action),['load'])}finally{h.controller.dispose()}
+})
+
+test('mxgraph/stencil documents wait for the explicit compatibility loader before initial load',async()=>{
+ const advanced='<mxGraphModel><root><mxCell id="0"/><mxCell id="a" parent="0" vertex="1" style="shape=mxgraph.aws4.ec2;"/></root></mxGraphModel>'
+ let release!:()=>void,calls=0
+ const source={flyMindLoadDrawioExtensions:()=>{calls++;return new Promise<void>(resolve=>{release=resolve})}}
+ const h=setup({initialXML:advanced,initializedEngine:true,source:()=>source})
+ try{
+  assert.equal(calls,1);assert.equal(h.sent.length,0)
+  release();await new Promise(resolve=>setImmediate(resolve));await new Promise(resolve=>setImmediate(resolve))
+  assert.deepEqual(h.sent.map(m=>m.action),['load']);assert.equal(h.sent[0].xml,advanced)
+ }finally{h.controller.dispose()}
 })
 
 test('open milestones stream as real host phases for cold and reused engines',()=>{

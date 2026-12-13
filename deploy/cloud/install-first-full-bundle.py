@@ -93,7 +93,7 @@ User=flymind
 Group=flymind
 WorkingDirectory=/opt/flymind/control-plane
 EnvironmentFile=/etc/flymind/control-plane.env
-ExecStart=/usr/bin/java -Dfile.encoding=UTF-8 -jar /opt/flymind/control-plane/system-admin.jar
+ExecStart=/usr/bin/java -Dfile.encoding=UTF-8 -Xmx256m -Xss512k -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=32m -XX:MaxDirectMemorySize=16m -XX:+UseSerialGC -jar /opt/flymind/control-plane/system-admin.jar
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=30

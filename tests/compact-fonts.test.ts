@@ -33,6 +33,15 @@ test('numeric XML and static HTML entities contribute decoded characters',async(
  assert.equal(choose(encodedPlaceholder),undefined)
 })
 
+test('native edge labels created by real editing remain compact-font eligible',async()=>{
+ const xml=await fixture();assert.ok(choose(xml))
+ const insert=(style:string)=>xml.replace('</root>',`<mxCell id="edge-label-proof" connectable="0" parent="fm:edge:ab" style="${style}" value="改0" vertex="1"><mxGeometry relative="1" x="0.5" as="geometry"/></mxCell></root>`)
+ const normal=insert('edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];fontFamily=Noto Sans CJK SC;')
+ assert.ok(choose(normal),'ordinary empty edge-label points must not force the complete OTF')
+ const customPoints=insert('edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[10,10];fontFamily=Noto Sans CJK SC;')
+ assert.equal(choose(customPoints),undefined,'unreviewed non-empty point arrays stay conservative')
+})
+
 test('unsupported dynamic text, shapes, resources and shaping conservatively retain OTF',async()=>{
  const xml=await fixture();assert.ok(choose(xml))
  const edits:Array<(n:NativeDocument)=>void>=[

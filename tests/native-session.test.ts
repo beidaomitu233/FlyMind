@@ -87,6 +87,33 @@ test('response loss preserves exact A while C waits; retry uses the original key
   assert.equal(session.snapshot().baseRevision,3);assert.equal(session.snapshot().dirty,false)
 })
 
+test('stale idempotent receipt cannot regress a strict local session or clear its conflict draft',async()=>{
+  const {session,transport,repo}=await setup()
+  await session.edit('XML-A');const flush=session.flush(),failure=assert.rejects(flush,(e:any)=>e.code==='NETWORK_ERROR')
+  await until(()=>transport.calls.length===1);transport.commit(0)
+  const advanced=clone(transport.remote);advanced.revision=3;advanced.document.rendering.engine.xml='XML-A-THEN-REMOTE';transport.remote=advanced
+  transport.reject(0,new NativeApiError('响应丢失',0,'NETWORK_ERROR'));await failure
+  const retry=session.retry(),conflict=assert.rejects(retry,(e:any)=>e.code==='REVISION_CONFLICT'&&e.currentRevision===3)
+  await until(()=>transport.calls.length===2);assert.deepEqual(transport.calls[1].request,transport.calls[0].request)
+  transport.ack(1);await conflict
+  assert.equal(session.snapshot().status,'conflict');assert.equal(session.snapshot().baseRevision,2);assert.equal(session.snapshot().dirty,false);assert.equal(session.snapshot().backedUp,true)
+  const drafts=await repo.list();assert.equal(drafts.length,1,'even a textually clean stale replay must remain recoverable');assert.equal(drafts[0].baseRevision,2);assert.equal(drafts[0].inflight,undefined)
+  assert.equal(transport.remote.revision,3)
+  await assert.rejects(session.flush(),(e:any)=>e.code==='REVISION_CONFLICT'&&e.currentRevision===3)
+})
+
+test('cloud stale receipt rebases onto the newer observed record instead of the historical replay',async()=>{
+  const calls:Array<{base:string;revision:number;latest:string}>=[]
+  const {session,transport,repo}=await setup('diagram-1',undefined,{reconcileRecord:async(base,record,latest)=>{calls.push({base,revision:record.revision,latest});return latest.includes('|REMOTE')?latest:latest+'|REMOTE'}})
+  await session.edit('XML-A');const flush=session.flush(),failure=assert.rejects(flush,(e:any)=>e.code==='NETWORK_ERROR')
+  await until(()=>transport.calls.length===1);transport.commit(0)
+  const advanced=clone(transport.remote);advanced.revision=3;advanced.document.rendering.engine.xml='XML-A|REMOTE';transport.remote=advanced
+  transport.reject(0,new NativeApiError('响应丢失',0,'NETWORK_ERROR'));await failure
+  const retry=session.retry();await until(()=>transport.calls.length===2);transport.ack(1);await retry
+  assert.deepEqual(calls,[{base:'XML-A',revision:3,latest:'XML-A'}])
+  assert.equal(session.snapshot().baseRevision,3);assert.equal(session.snapshot().latestXML,'XML-A|REMOTE');assert.equal(session.snapshot().dirty,false);assert.equal((await repo.list()).length,0)
+})
+
 test('409 keeps the latest draft and download payload without automatically overwriting remote',async()=>{
   const {session,transport,repo}=await setup()
   await session.edit('XML-A');const flush=session.flush(),failure=assert.rejects(flush,(e:any)=>e.status===409)

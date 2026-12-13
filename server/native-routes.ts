@@ -1,5 +1,6 @@
 import express,{Router} from 'express'
 import {realpathSync} from 'node:fs'
+import {readFile} from 'node:fs/promises'
 import {resolve,sep} from 'node:path'
 import type {NativeDiagramService} from './application/native-diagrams'
 import type {NativeExportService} from './application/native-exports'
@@ -9,6 +10,7 @@ import {nativeDocumentCapabilities} from '../src/drawing/services/native-capabil
 import {applicationDrawingGuide} from './mcp-native/guide'
 import type {CloudReleaseManifest} from './cloud/mcp-compat'
 import {AssistantService} from './application/assistant'
+import {FLYMIND_DRAWIO_POST_CONFIG_PATCH} from './drawio-post-config'
 
 export function nativeError(error:unknown){
   const e=error as {message?:string;status?:number;code?:string;currentRevision?:number;quality?:unknown}
@@ -92,6 +94,19 @@ export function drawioStaticRouter(vendor:string,options:{immutable?:boolean}={}
       next()
     }catch{res.sendStatus(404)}
   })
-  router.use(express.static(root,{dotfiles:'deny',index:'index.html',fallthrough:false,redirect:true,setHeaders:res=>{res.setHeader('Cache-Control',options.immutable?'public, max-age=31536000, immutable':'no-cache');res.setHeader('Content-Security-Policy',"default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self' data: blob:; form-action 'none'; base-uri 'self'")}}))
+  const assetHeaders=(res:express.Response)=>{
+    res.setHeader('Cache-Control',options.immutable?'public, max-age=31536000, immutable':'no-cache')
+    res.setHeader('Content-Security-Policy',"default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self' data: blob:; form-action 'none'; base-uri 'self'")
+  }
+  // PostConfig is draw.io's documented local-configuration hook, but the
+  // verified vendor payload must remain byte-identical on disk. Compose the
+  // repository-controlled FlyMind patch at the HTTP boundary instead.
+  router.get('/js/PostConfig.js',async(_req,res)=>{
+    try{
+      const original=await readFile(resolve(root,'js','PostConfig.js'),'utf8')
+      assetHeaders(res);res.type('application/javascript');res.send(original+'\n'+FLYMIND_DRAWIO_POST_CONFIG_PATCH)
+    }catch{res.sendStatus(404)}
+  })
+  router.use(express.static(root,{dotfiles:'deny',index:'index.html',fallthrough:false,redirect:true,setHeaders:assetHeaders}))
   return router
 }

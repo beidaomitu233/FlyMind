@@ -22,16 +22,16 @@ function fixture(kind='mindmap'){
  const graph:any={container,isEnabled:()=>true,getModel:()=>model,getSelectionModel:()=>({addListener(){}}),getSelectionCells:()=>selection,setSelectionCell:(cell:any)=>{selection=[cell]},scrollCellToVisible(){},insertVertex:(parent:any,_id:any,value:any,x:number,y:number,width:number,height:number,style:string)=>{const cell={id:'new-'+(++counter),parent,value,vertex:true,geometry:{x,y,width,height},style};cells[cell.id]=cell;added.push(cell);return cell},insertEdge:(_parent:any,_id:any,value:any,source:any,target:any)=>{const edge={value,source,target};edges.push(edge);return edge}}
  const runtime:any={document:{implementation:new DOMImplementation()},crypto:{randomUUID:()=>`id-${++counter}`}}
  const editor=new TopicEditor(runtime,e=>errors.push(e.message),()=>{});editor.setGraph(graph)
- const paste=(text:string,options:{types?:string[];files?:any[];input?:boolean;inside?:boolean}={})=>{
+ const paste=(text:string,options:{types?:string[];files?:any[];input?:boolean;inside?:boolean;clipboard?:boolean}={})=>{
   let prevented=false,stopped=false
-  const target:any={inside:options.inside??true,classList:{contains:()=>false},closest:()=>options.input?{}:null}
+  const target:any={inside:options.inside??true,classList:{contains:()=>false},closest:()=>options.input?{}:null,parentNode:options.clipboard?container:undefined,contentEditable:options.clipboard?'true':'false'}
   const event:any={target,defaultPrevented:false,clipboardData:{types:options.types??['text/plain'],files:options.files??[],getData:()=>text},preventDefault:()=>{prevented=true},stopImmediatePropagation:()=>{stopped=true}}
   editor.paste(event);return {prevented,stopped}
  }
  return {editor,graph,anchor,existing,model,added,edges,transactions,errors,paste}
 }
 test('multi-line paste creates the complete connected tree in one transaction without overlapping existing nodes',()=>{
- const f=fixture(),event=f.paste('一\n  一甲\n    一甲子\n  一乙\n二')
+ const f=fixture(),event=f.paste('一\n  一甲\n    一甲子\n  一乙\n二',{clipboard:true})
  assert.deepEqual(event,{prevented:true,stopped:true});assert.deepEqual(f.transactions,['begin','end']);assert.equal(f.added.length,5);assert.equal(f.edges.length,5)
  assert.deepEqual(f.added.map(n=>n.value.getAttribute('label')),['一','一甲','一甲子','一乙','二'])
  assert.deepEqual(f.edges.map(e=>e.source),[f.anchor,f.added[0],f.added[1],f.added[0],f.anchor])
@@ -50,6 +50,7 @@ test('single line, editing controls, HTML, images and draw.io clipboard fall thr
  ]){const f=fixture(),event=f.paste(item.text,item);assert.deepEqual(event,{prevented:false,stopped:false});assert.equal(f.added.length,0)}
  const flow=fixture('flowchart');assert.equal(flow.paste('一\n二').prevented,false);assert.equal(flow.added.length,0)
  const disabled=fixture();disabled.graph.isEnabled=()=>false;assert.equal(disabled.paste('一\n二').prevented,false);assert.equal(disabled.added.length,0)
+ const editing=fixture();editing.graph.isEditing=()=>true;assert.equal(editing.paste('一\n二',{clipboard:true}).prevented,false);assert.equal(editing.added.length,0)
 })
 test('oversize paste is rejected before any graph mutation and does not fall through to a partial native paste',()=>{
  const f=fixture(),event=f.paste(Array.from({length:101},(_,i)=>`行${i}`).join('\n'))

@@ -1,8 +1,10 @@
 const MiB=1024*1024
 
 /** Server operator opt-in; unknown values retain the stricter default.
+ * compact-1g is the production TASK-014 profile for the 1024 MiB flymind.slice aggregate.
  * compact-1_5g deliberately shares the default budgets — it only enables the compact font supply.
- * compact-1_7g targets the 1744 MiB flymind.slice aggregate shared by every service and render
+ * compact-1_7g is the historical 1744 MiB profile kept for rollback comparison; it is not the
+ * current production target. That profile targets the old slice shared by every service and render
  * descendant. Its browser admission equals the bounded Chromium tree peak (~640 MiB: browser,
  * viz/utility and one renderer, draw.io canvas, compact font set, raster and encode buffers)
  * plus the 128 MiB pressure floor: below it an admitted render would be mathematically doomed

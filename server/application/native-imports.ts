@@ -17,6 +17,23 @@ import type {NativeDrawingProject} from '../../src/drawing/engine/types'
 import {inspectDrawing} from '../../src/drawing/core/drawing-quality'
 import {nativeIdentity,type NativeDrawingRecord} from '../document-record'
 import {expandDrawio} from '../imports/drawio'
+import {RUNTIME_FONT_ALIASES,RUNTIME_FONT_FAMILY} from '../../src/drawing/engine/runtime-assets'
+/** Read-only font supply preview: the export renderer rejects fonts outside the
+ * fixed supply and substitutes aliased ones. Surface both facts before import,
+ * without changing any document, queue or rendering behavior. */
+function fontSupplyDiagnostics(xml:string):Array<{code:string;message:string}>{
+ const decode=(value:string)=>value.replace(/&(amp|lt|gt|quot|apos);/g,(_,entity)=>({amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"} as Record<string,string>)[entity])
+ const families=new Set<string>()
+ for(const match of xml.matchAll(/fontFamily=([^;"]+)/g)){const family=decode(match[1]).trim();if(family)families.add(family)}
+ const names=(set:Set<string>)=>{const list=[...set].sort();return list.slice(0,3).join('、')+(list.length>3?` 等 ${list.length} 种`:'')}
+ const unsupported=new Set<string>(),substituted=new Set<string>()
+ for(const family of families)if(!(RUNTIME_FONT_ALIASES as readonly string[]).includes(family))unsupported.add(family)
+ else if(family!==RUNTIME_FONT_FAMILY)substituted.add(family)
+ const diagnostics:Array<{code:string;message:string}>=[]
+ if(unsupported.size)diagnostics.push({code:'IMPORT_FONT_UNSUPPORTED',message:`字体 ${names(unsupported)} 无固定供应，导出 PNG/SVG 将被拒绝；请在画布中改用可用字体后再导出`})
+ if(substituted.size)diagnostics.push({code:'IMPORT_FONT_SUBSTITUTED',message:`导出图片时字体 ${names(substituted)} 将由固定 ${RUNTIME_FONT_FAMILY} 兼容替代，外观可能有差异`})
+ return diagnostics
+}
 /** Manual file import preserves structural drafts; it is not AI quality admission. */
 export class NativeImportService {
  constructor(readonly diagrams:NativeDiagramService){}
@@ -47,6 +64,7 @@ export class NativeImportService {
    sourceDocumentId=nativeIdentity(project).id;project=await rebindNativeProject(project,diagramId)
   }
   if(Buffer.byteLength(project.rendering.engine.xml)>4_000_000)throw new StoreError('导入后XML超过4,000,000字节预算',413,undefined,'IMPORT_TOO_LARGE')
+  diagnostics=[...diagnostics,...fontSupplyDiagnostics(project.rendering.engine.xml)]
   return {project,format,sourceDocumentId,diagnostics}
  }
  private async fingerprint(parsed:ReturnType<typeof validateImportInput>,resolved:Awaited<ReturnType<NativeImportService['project']>>):Promise<ImportFingerprint>{

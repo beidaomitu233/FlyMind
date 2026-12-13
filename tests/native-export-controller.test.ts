@@ -26,3 +26,60 @@ test('poll and file errors expose retry without resubmitting the job',async()=>{
 test('switching diagrams discards late responses and does not download the old diagram',async()=>{
  const f=fixture();let finish!:(value:NativeExportJob)=>void;f.client.createExport=()=>new Promise(resolve=>{finish=resolve});const started=f.controller.start(target);f.controller.reset();finish(job());await started;assert.deepEqual(f.downloads,[]);assert.equal(f.views.at(-1)?.phase,'idle')
 })
+test('export status must match the submitted job, diagram, workspace and revision before fetching bytes',async t=>{
+ for(const mismatch of [{id:'replacement'},{diagramId:'other'},{revision:2},{dataRootId:'other-space'}]){
+  await t.test(Object.keys(mismatch)[0],async()=>{
+   const f=fixture()
+   let reads=0
+   f.client.createExport=async()=>job('queued')
+   f.client.exportJob=async()=>({...job(),...mismatch})
+   f.client.exportFile=async()=>{reads++;return new Blob(['wrong document'])}
+   await f.controller.start(target)
+   assert.equal(reads,0)
+   assert.deepEqual(f.downloads,[])
+   assert.equal(f.views.at(-1)?.phase,'failed')
+  })
+ }
+})
+test('a mismatched submission or retry is never downloaded or cached and can be recovered explicitly',async t=>{
+ for(const phase of ['create','retry']){
+  await t.test(phase,async()=>{
+   const f=fixture(),sent:string[]=[]
+   let reads=0
+   const response=(id:string)=>{
+    sent.push(id)
+    return sent.length===1?{...job(),diagramId:'unrelated'}:job()
+   }
+   f.client.createExport=async(_id,input)=>phase==='create'?response(input.requestId):job('failed')
+   f.client.retryExport=async(_id,input)=>response(input.requestId)
+   f.client.exportFile=async()=>{reads++;return new Blob(['expected'])}
+   await f.controller.start(target)
+   if(phase==='retry')await f.controller.retry()
+   assert.equal(f.views.at(-1)?.phase,'failed')
+   assert.equal(reads,0)
+   await f.controller.retry()
+   assert.equal(sent.length,2)
+   assert.equal(sent[0],sent[1])
+   assert.deepEqual(f.downloads,['a.png'])
+   await f.controller.start({...target,format:'svg'})
+   assert.deepEqual(f.downloads,['a.png','a.svg'])
+   assert.equal(sent.length,2)
+  })
+ }
+})
+test('under memory pressure retain source exports and only retry on explicit user action',async()=>{
+ const f=fixture()
+ let retries=0
+ f.client.createExport=async()=>({...job('failed'),error:{code:'RENDER_MEMORY_PRESSURE',message:'后台导出失败'}})
+ f.client.retryExport=async id=>{retries++;assert.equal(id,'job');return {...job(),id:'retry'}}
+ await f.controller.start(target)
+ assert.equal(f.views.at(-1)?.phase,'failed')
+ assert.equal(retries,0)
+ assert.deepEqual(f.downloads,[])
+ assert.match(f.views.at(-1)?.message??'',/内存|资源/)
+ await f.controller.start({...target,format:'drawio'})
+ assert.deepEqual(f.downloads,['a.drawio'])
+ await f.controller.start(target)
+ assert.equal(retries,1)
+ assert.deepEqual(f.downloads,['a.drawio','a.png'])
+})

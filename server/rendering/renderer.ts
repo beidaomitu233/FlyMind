@@ -1,4 +1,4 @@
-import {createServer,type Server} from 'node:http'
+import type {Server} from 'node:http'
 import {randomUUID} from 'node:crypto'
 import {resolve} from 'node:path'
 import express from 'express'
@@ -18,6 +18,7 @@ import {drawioHostURL} from '../../src/drawing/engine/drawio-host/library'
 import {drawioRenderSignature,projectDrawio} from '../../src/drawing/engine/drawio'
 import {parseNative,attr,type NativeDocument} from '../../src/drawing/engine/drawio/xml'
 import {compactFontSubset} from './compact-fonts'
+import {listenChromiumSafeLoopback} from './chromium-loopback'
 import {RUNTIME_BROWSER_VERSION,RUNTIME_FONT_ALIASES,RUNTIME_FONT_FAMILY,RUNTIME_FONT_SHA256,RUNTIME_FONT_FILE} from '../../src/drawing/engine/runtime-assets'
 
 const useCompactFontProfile=usesCompactFontSupply(process.env.FLYMIND_MEMORY_PROFILE)
@@ -140,10 +141,11 @@ export class NativeDrawioRenderer {
  private async start(){
   if(!this.startup)this.startup=(async()=>{
    await checkRuntimeAssets(this.assets);if(this.closed)throw new NativeRenderError('RENDERER_CLOSED','renderer 已关闭')
-   const app=express(),server=createServer(app);this.server=server
+   const app=express()
    app.get('/renderer',(_req,res)=>res.type('html').send('<!doctype html><meta charset="utf-8"><body style="margin:0"><iframe style="width:1800px;height:1200px;border:0" title="isolated render"></iframe><script>window.__receiveNative=(e)=>{const frame=document.querySelector("iframe");if(e.origin===location.origin&&e.source===frame.contentWindow&&typeof e.data==="string")window.__nativeMessage(e.data,e.origin)};addEventListener("message",window.__receiveNative);window.__sendNative=(data,origin)=>document.querySelector("iframe").contentWindow.postMessage(data,origin);</script>'))
-   app.use(runtimeAssetsRouter(this.assets));await new Promise<void>((yes,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',yes)})
-   const address=server.address();if(!address||typeof address==='string')throw Error('server address');return `http://127.0.0.1:${address.port}`
+   app.use(runtimeAssetsRouter(this.assets))
+   const started=await listenChromiumSafeLoopback(app);this.server=started.server
+   return `http://127.0.0.1:${started.port}`
   })().catch(e=>{this.startup=undefined;throw e})
   return this.startup
  }

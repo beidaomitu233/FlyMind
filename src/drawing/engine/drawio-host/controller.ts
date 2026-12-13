@@ -33,10 +33,14 @@ export interface DrawioHostOptions {
   collaboration?:boolean
   initializedEngine?:boolean
   requireDocumentIdentity?:boolean
+  /** Warm spare only: delay its disposable initial document so an immediate real open can adopt the already-booted engine. */
+  deferInitialLoadMs?:number
 }
 const object=(v:unknown):v is Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v)
 const bytes=(value:string)=>new TextEncoder().encode(value).byteLength
 function validXML(value:unknown):value is string{return typeof value==='string'&&value.length>0&&value.length<=MAX_HOST_XML_BYTES&&bytes(value)<=MAX_HOST_XML_BYTES&&value.trimStart().startsWith('<')}
+/** True when XML references shape compatibility bundles outside the core editor. */
+export function requiresDrawioCompatibilityScripts(xml:string){return /shape\s*=\s*(?:mxgraph\.|stencil\()/i.test(xml)}
 export class DrawioHostProtocolError extends Error {
   constructor(readonly code:string,message:string){super(message);this.name='DrawioHostProtocolError'}
 }
@@ -48,6 +52,9 @@ export class DrawioHostController {
   private phase:HostPhase='configure'
   private committedLoad:{id:string;xml:string}|undefined
   private captureView:{scale:number;translate:{x:number;y:number}}|undefined
+  private initialLoadTimer:ReturnType<typeof setTimeout>|undefined
+  private initialLoadSent=false
+  private adoptedInitialDocument=false
   private sequence=0
   private readonly token=globalThis.crypto.randomUUID()
   private startup:ReturnType<typeof setTimeout>|undefined
@@ -61,12 +68,43 @@ export class DrawioHostController {
     if(origin.origin!==options.origin||!['http:','https:'].includes(origin.protocol))throw new DrawioHostProtocolError('INVALID_ORIGIN','Host 必须使用精确 HTTP origin')
     if(!options.sessionKey||options.sessionKey.length>1000||!validXML(options.initialXML))throw new DrawioHostProtocolError('INVALID_INITIAL_DOCUMENT','会话或初始 XML 无效/超过 5 MiB')
     if(options.title!==undefined&&(typeof options.title!=='string'||options.title.length>1000))throw new DrawioHostProtocolError('INVALID_TITLE','标题过长或无效')
+    if(options.deferInitialLoadMs!==undefined&&(!Number.isFinite(options.deferInitialLoadMs)||options.deferInitialLoadMs<0||options.deferInitialLoadMs>30_000))throw new DrawioHostProtocolError('INVALID_INITIAL_LOAD_DELAY','预热初始加载延迟无效')
     this.startup=setTimeout(()=>this.fail('STARTUP_TIMEOUT','原生编辑器初始化超时'),options.startupTimeoutMs??HOST_STARTUP_TIMEOUT_MS)
     if(options.initializedEngine){this.phase='load';this.sendInitialLoad()}
     this.options.onPhase?.(this.phase)
   }
   private mark(phase:Exclude<HostPhase,'closed'>){this.phase=phase;this.options.onPhase?.(phase)}
-  private sendInitialLoad(){this.send('load',{xml:this.options.initialXML,title:this.options.title??'',autosave:1,...(this.options.collaboration?{diffSync:true}:{})})}
+  /** Adopt a real document before the first load is sent. A warm spare may
+   * intentionally remain in phase `load` with its disposable document deferred;
+   * once any initial load bytes are posted the document becomes immutable. */
+  adoptInitialDocument(input:{sessionKey:string;initialXML:string;title?:string}){
+    if(this.options.initializedEngine||this.initialLoadSent||(this.phase!=='configure'&&this.phase!=='init'&&this.phase!=='load'))return false
+    if(!input.sessionKey||input.sessionKey.length>1000||!validXML(input.initialXML))throw new DrawioHostProtocolError('INVALID_INITIAL_DOCUMENT','会话或初始 XML 无效/超过 5 MiB')
+    if(input.title!==undefined&&(typeof input.title!=='string'||input.title.length>1000))throw new DrawioHostProtocolError('INVALID_TITLE','标题过长或无效')
+    clearTimeout(this.initialLoadTimer);this.initialLoadTimer=undefined
+    this.options.sessionKey=input.sessionKey
+    this.options.initialXML=input.initialXML
+    this.options.title=input.title
+    this.adoptedInitialDocument=true
+    if(this.options.requireDocumentIdentity)this.documentIdentity=this.identity(input.initialXML)
+    if(this.phase==='load')this.sendInitialLoad()
+    return true
+  }
+  private compatibilityLoader(){
+    const source=this.options.source() as {flyMindLoadDrawioExtensions?:unknown}|undefined,loader=source?.flyMindLoadDrawioExtensions
+    return typeof loader==='function'?()=>loader.call(source) as Promise<void>:undefined
+  }
+  private sendInitialLoad(){
+    const fields={xml:this.options.initialXML,title:this.options.title??'',autosave:1,...(this.options.collaboration?{diffSync:true}:{})}
+    const send=()=>{if(this.phase==='load'&&!this.initialLoadSent){this.initialLoadSent=true;this.send('load',fields)}}
+    const loadCompatibility=requiresDrawioCompatibilityScripts(this.options.initialXML)?this.compatibilityLoader():undefined
+    if(!loadCompatibility){send();return}
+    // Core native documents never pay for stencil/importer bundles. A document
+    // that explicitly references those shape families waits for the lazy fixed
+    // compatibility loader; if that local bundle cannot load, fall back to the
+    // normal editor rather than hanging the open handshake forever.
+    try{void Promise.resolve(loadCompatibility()).then(send,send)}catch{send()}
+  }
   private report(code:string,message:string){this.options.onError?.({sessionKey:this.options.sessionKey,code,message})}
   private fail(code:string,message:string){this.report(code,message);this.dispose(new DrawioHostProtocolError(code,message))}
   private send(action:string,fields:Record<string,unknown>={}){
@@ -87,7 +125,11 @@ export class DrawioHostController {
     }
     if(data.event==='init'){
       if(this.phase!=='init')return
-      this.mark('load');this.sendInitialLoad();return
+      this.mark('load')
+      const deferMs=this.adoptedInitialDocument||this.options.initializedEngine?0:this.options.deferInitialLoadMs??0
+      if(deferMs>0)this.initialLoadTimer=setTimeout(()=>{this.initialLoadTimer=undefined;this.sendInitialLoad()},deferMs)
+      else this.sendInitialLoad()
+      return
     }
     if(data.event==='load'&&this.phase==='ready'&&this.committedLoad){const request=this.committedLoad;if(data.xml!==request.xml)return;const pending=this.mergePending.get(request.id);if(!pending)return;this.committedLoad=undefined;this.mergePending.delete(request.id);clearTimeout(pending.timer);pending.resolve();return}
     if(data.event==='load'){
@@ -181,7 +223,7 @@ export class DrawioHostController {
   redo():Promise<void>{return this.historyAction('redo')}
   fit(){if(this.phase!=='ready')throw new DrawioHostProtocolError('NOT_READY','编辑器尚未就绪');this.send('fit',{border:16,maxScale:1})}
   dispose(error:Error=new DrawioHostProtocolError('SESSION_CLOSED','编辑会话已关闭')){
-    this.phase='closed';clearTimeout(this.startup);this.startup=undefined
+    this.phase='closed';clearTimeout(this.startup);this.startup=undefined;clearTimeout(this.initialLoadTimer);this.initialLoadTimer=undefined
     for(const request of this.incremental.values()){clearTimeout(request.timer);request.reject(error)}this.incremental.clear()
     for(const request of this.mergePending.values()){clearTimeout(request.timer);request.reject(error)}this.mergePending.clear()
     for(const request of this.jsonPending.values()){clearTimeout(request.timer);request.reject(error)}this.jsonPending.clear()

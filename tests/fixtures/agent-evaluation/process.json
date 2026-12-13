@@ -1,0 +1,2070 @@
+[
+  {
+    "prompt": "画客户售后工单处理流程：客服登记工单后判断一线能否解决，能则答复客户，不能则升级技术组复现并修复，再答复客户；客户认可就关闭工单，不认可则重新升级处理。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-flowchart-1",
+      "title": "客户售后工单处理流程",
+      "kind": "flowchart",
+      "nodes": [
+        {
+          "id": "start",
+          "label": "开始受理",
+          "kind": "start"
+        },
+        {
+          "id": "register",
+          "label": "登记工单",
+          "kind": "task"
+        },
+        {
+          "id": "firstSolve",
+          "label": "一线能否解决",
+          "kind": "decision"
+        },
+        {
+          "id": "reply",
+          "label": "答复客户",
+          "kind": "task"
+        },
+        {
+          "id": "escalate",
+          "label": "升级技术组",
+          "kind": "task"
+        },
+        {
+          "id": "diagnose",
+          "label": "复现并修复",
+          "kind": "task"
+        },
+        {
+          "id": "verify",
+          "label": "客户是否认可",
+          "kind": "decision"
+        },
+        {
+          "id": "close",
+          "label": "关闭工单",
+          "kind": "end"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "source": "start",
+          "target": "register"
+        },
+        {
+          "id": "e2",
+          "source": "register",
+          "target": "firstSolve"
+        },
+        {
+          "id": "e3",
+          "source": "firstSolve",
+          "target": "reply",
+          "label": "能解决"
+        },
+        {
+          "id": "e4",
+          "source": "firstSolve",
+          "target": "escalate",
+          "label": "需升级"
+        },
+        {
+          "id": "e5",
+          "source": "escalate",
+          "target": "diagnose"
+        },
+        {
+          "id": "e6",
+          "source": "diagnose",
+          "target": "reply"
+        },
+        {
+          "id": "e7",
+          "source": "reply",
+          "target": "verify"
+        },
+        {
+          "id": "e8",
+          "source": "verify",
+          "target": "close",
+          "label": "认可"
+        },
+        {
+          "id": "e9",
+          "source": "verify",
+          "target": "escalate",
+          "label": "未解决",
+          "kind": "feedback"
+        }
+      ],
+      "lanes": [],
+      "phases": [],
+      "groups": []
+    },
+    "change": "在答复客户和客户确认之间增加记录处理结果，保留未解决重新升级的回路。",
+    "operations": [
+      {
+        "op": "add_node",
+        "node": {
+          "id": "recordResult",
+          "label": "记录处理结果",
+          "kind": "task"
+        }
+      },
+      {
+        "op": "update_edge",
+        "id": "e7",
+        "changes": {
+          "target": "recordResult"
+        }
+      },
+      {
+        "op": "add_edge",
+        "edge": {
+          "id": "e10",
+          "source": "recordResult",
+          "target": "verify"
+        }
+      }
+    ]
+  },
+  {
+    "prompt": "画差旅报销审批流程：员工提交报销并整理票据，票据不齐要补齐后重新整理；齐全后进入主管审批，驳回则通知原因并终止，批准后经财务复核并付款。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-flowchart-2",
+      "title": "差旅报销审批流程",
+      "kind": "flowchart",
+      "nodes": [
+        {
+          "id": "start",
+          "label": "提交报销",
+          "kind": "start"
+        },
+        {
+          "id": "organize",
+          "label": "整理票据",
+          "kind": "task"
+        },
+        {
+          "id": "complete",
+          "label": "票据是否齐全",
+          "kind": "decision"
+        },
+        {
+          "id": "supplement",
+          "label": "补齐票据",
+          "kind": "task"
+        },
+        {
+          "id": "manager",
+          "label": "主管是否批准",
+          "kind": "decision"
+        },
+        {
+          "id": "rejectNotice",
+          "label": "通知驳回原因",
+          "kind": "task"
+        },
+        {
+          "id": "financeAudit",
+          "label": "财务复核",
+          "kind": "task"
+        },
+        {
+          "id": "pay",
+          "label": "执行付款",
+          "kind": "task"
+        },
+        {
+          "id": "paid",
+          "label": "付款完成",
+          "kind": "end"
+        },
+        {
+          "id": "terminated",
+          "label": "报销终止",
+          "kind": "end"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "source": "start",
+          "target": "organize"
+        },
+        {
+          "id": "e2",
+          "source": "organize",
+          "target": "complete"
+        },
+        {
+          "id": "e3",
+          "source": "complete",
+          "target": "manager",
+          "label": "齐全"
+        },
+        {
+          "id": "e4",
+          "source": "complete",
+          "target": "supplement",
+          "label": "不齐全"
+        },
+        {
+          "id": "e5",
+          "source": "supplement",
+          "target": "organize",
+          "label": "重新整理",
+          "kind": "feedback"
+        },
+        {
+          "id": "e6",
+          "source": "manager",
+          "target": "financeAudit",
+          "label": "批准"
+        },
+        {
+          "id": "e7",
+          "source": "manager",
+          "target": "rejectNotice",
+          "label": "驳回"
+        },
+        {
+          "id": "e8",
+          "source": "rejectNotice",
+          "target": "terminated"
+        },
+        {
+          "id": "e9",
+          "source": "financeAudit",
+          "target": "pay"
+        },
+        {
+          "id": "e10",
+          "source": "pay",
+          "target": "paid"
+        }
+      ],
+      "lanes": [],
+      "phases": [],
+      "groups": []
+    },
+    "change": "在财务复核和执行付款之间增加核对收款账户，保留补齐票据的回路。",
+    "operations": [
+      {
+        "op": "add_node",
+        "node": {
+          "id": "accountCheck",
+          "label": "核对收款账户",
+          "kind": "task"
+        }
+      },
+      {
+        "op": "update_edge",
+        "id": "e9",
+        "changes": {
+          "target": "accountCheck"
+        }
+      },
+      {
+        "op": "add_edge",
+        "edge": {
+          "id": "e11",
+          "source": "accountCheck",
+          "target": "pay"
+        }
+      }
+    ]
+  },
+  {
+    "prompt": "画软件版本发布流程：启动发布后冻结代码并执行回归测试，测试失败先修复再测；测试通过后申请发布批准，未批准则调整资料重新申请，批准后构建发布包、部署生产并验证，验证失败要回滚并转入修复，验证通过则完成发布。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-flowchart-3",
+      "title": "软件版本发布流程",
+      "kind": "flowchart",
+      "nodes": [
+        {
+          "id": "start",
+          "label": "启动发布",
+          "kind": "start"
+        },
+        {
+          "id": "freeze",
+          "label": "冻结代码",
+          "kind": "task"
+        },
+        {
+          "id": "test",
+          "label": "执行回归测试",
+          "kind": "task"
+        },
+        {
+          "id": "testPass",
+          "label": "测试是否通过",
+          "kind": "decision"
+        },
+        {
+          "id": "fix",
+          "label": "修复阻塞问题",
+          "kind": "task"
+        },
+        {
+          "id": "approve",
+          "label": "发布是否批准",
+          "kind": "decision"
+        },
+        {
+          "id": "adjust",
+          "label": "调整发布资料",
+          "kind": "task"
+        },
+        {
+          "id": "package",
+          "label": "构建发布包",
+          "kind": "task"
+        },
+        {
+          "id": "deploy",
+          "label": "部署生产环境",
+          "kind": "task"
+        },
+        {
+          "id": "verify",
+          "label": "线上验证是否通过",
+          "kind": "decision"
+        },
+        {
+          "id": "rollback",
+          "label": "回滚版本",
+          "kind": "task"
+        },
+        {
+          "id": "done",
+          "label": "发布完成",
+          "kind": "end"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "source": "start",
+          "target": "freeze"
+        },
+        {
+          "id": "e2",
+          "source": "freeze",
+          "target": "test"
+        },
+        {
+          "id": "e3",
+          "source": "test",
+          "target": "testPass"
+        },
+        {
+          "id": "e4",
+          "source": "testPass",
+          "target": "approve",
+          "label": "通过"
+        },
+        {
+          "id": "e5",
+          "source": "testPass",
+          "target": "fix",
+          "label": "未通过"
+        },
+        {
+          "id": "e6",
+          "source": "fix",
+          "target": "test",
+          "label": "重新测试",
+          "kind": "feedback"
+        },
+        {
+          "id": "e7",
+          "source": "approve",
+          "target": "package",
+          "label": "批准"
+        },
+        {
+          "id": "e8",
+          "source": "approve",
+          "target": "adjust",
+          "label": "未批准"
+        },
+        {
+          "id": "e9",
+          "source": "adjust",
+          "target": "approve",
+          "label": "重新申请",
+          "kind": "feedback"
+        },
+        {
+          "id": "e10",
+          "source": "package",
+          "target": "deploy"
+        },
+        {
+          "id": "e11",
+          "source": "deploy",
+          "target": "verify"
+        },
+        {
+          "id": "e12",
+          "source": "verify",
+          "target": "done",
+          "label": "通过"
+        },
+        {
+          "id": "e13",
+          "source": "verify",
+          "target": "rollback",
+          "label": "未通过"
+        },
+        {
+          "id": "e14",
+          "source": "rollback",
+          "target": "fix",
+          "label": "转入修复",
+          "kind": "feedback"
+        }
+      ],
+      "lanes": [],
+      "phases": [],
+      "groups": []
+    },
+    "change": "在构建发布包和部署生产环境之间增加灰度环境检查，保留验证失败后的回滚修复路径。",
+    "operations": [
+      {
+        "op": "add_node",
+        "node": {
+          "id": "canaryCheck",
+          "label": "灰度环境检查",
+          "kind": "task"
+        }
+      },
+      {
+        "op": "update_edge",
+        "id": "e10",
+        "changes": {
+          "target": "canaryCheck"
+        }
+      },
+      {
+        "op": "add_edge",
+        "edge": {
+          "id": "e15",
+          "source": "canaryCheck",
+          "target": "deploy"
+        }
+      }
+    ]
+  },
+  {
+    "prompt": "画新员工入职流程：入职启动后收集资料，资料不齐由员工补充后重新收集；资料齐全则开通办公账号、参加入职培训并进行考核，考核通过完成入职，未通过安排补训后再次培训。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-flowchart-4",
+      "title": "新员工入职流程",
+      "kind": "flowchart",
+      "nodes": [
+        {
+          "id": "start",
+          "label": "入职启动",
+          "kind": "start"
+        },
+        {
+          "id": "collect",
+          "label": "收集入职资料",
+          "kind": "task"
+        },
+        {
+          "id": "complete",
+          "label": "资料是否齐全",
+          "kind": "decision"
+        },
+        {
+          "id": "supplement",
+          "label": "补充缺失资料",
+          "kind": "task"
+        },
+        {
+          "id": "account",
+          "label": "开通办公账号",
+          "kind": "task"
+        },
+        {
+          "id": "orientation",
+          "label": "参加入职培训",
+          "kind": "task"
+        },
+        {
+          "id": "assess",
+          "label": "培训考核是否通过",
+          "kind": "decision"
+        },
+        {
+          "id": "retrain",
+          "label": "安排补训",
+          "kind": "task"
+        },
+        {
+          "id": "done",
+          "label": "入职完成",
+          "kind": "end"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "source": "start",
+          "target": "collect"
+        },
+        {
+          "id": "e2",
+          "source": "collect",
+          "target": "complete"
+        },
+        {
+          "id": "e3",
+          "source": "complete",
+          "target": "account",
+          "label": "齐全"
+        },
+        {
+          "id": "e4",
+          "source": "complete",
+          "target": "supplement",
+          "label": "不齐全"
+        },
+        {
+          "id": "e5",
+          "source": "supplement",
+          "target": "collect",
+          "label": "重新收集",
+          "kind": "feedback"
+        },
+        {
+          "id": "e6",
+          "source": "account",
+          "target": "orientation"
+        },
+        {
+          "id": "e7",
+          "source": "orientation",
+          "target": "assess"
+        },
+        {
+          "id": "e8",
+          "source": "assess",
+          "target": "done",
+          "label": "通过"
+        },
+        {
+          "id": "e9",
+          "source": "assess",
+          "target": "retrain",
+          "label": "未通过"
+        },
+        {
+          "id": "e10",
+          "source": "retrain",
+          "target": "orientation",
+          "label": "再次培训",
+          "kind": "feedback"
+        }
+      ],
+      "lanes": [],
+      "phases": [],
+      "groups": []
+    },
+    "change": "在开通办公账号和参加入职培训之间增加为新人指定导师，保留补训回路。",
+    "operations": [
+      {
+        "op": "add_node",
+        "node": {
+          "id": "assignMentor",
+          "label": "指定入职导师",
+          "kind": "task"
+        }
+      },
+      {
+        "op": "update_edge",
+        "id": "e6",
+        "changes": {
+          "target": "assignMentor"
+        }
+      },
+      {
+        "op": "add_edge",
+        "edge": {
+          "id": "e11",
+          "source": "assignMentor",
+          "target": "orientation"
+        }
+      }
+    ]
+  },
+  {
+    "prompt": "画采购补货流程：库存预警触发后确认补货需求，暂不需要就终止；需要采购则收集报价并比较报价与交期，超出预算先重新议价，符合预算后下达订单、收货验收，验收不合格安排退换货并再次验收，合格则入库完成。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-flowchart-5",
+      "title": "采购补货流程",
+      "kind": "flowchart",
+      "nodes": [
+        {
+          "id": "start",
+          "label": "库存预警触发",
+          "kind": "start"
+        },
+        {
+          "id": "confirm",
+          "label": "确认补货需求",
+          "kind": "task"
+        },
+        {
+          "id": "needed",
+          "label": "是否需要采购",
+          "kind": "decision"
+        },
+        {
+          "id": "quote",
+          "label": "收集供应商报价",
+          "kind": "task"
+        },
+        {
+          "id": "compare",
+          "label": "比较报价与交期",
+          "kind": "task"
+        },
+        {
+          "id": "budget",
+          "label": "是否符合预算",
+          "kind": "decision"
+        },
+        {
+          "id": "negotiate",
+          "label": "重新议价",
+          "kind": "task"
+        },
+        {
+          "id": "order",
+          "label": "下达采购订单",
+          "kind": "task"
+        },
+        {
+          "id": "receive",
+          "label": "收货验收",
+          "kind": "task"
+        },
+        {
+          "id": "pass",
+          "label": "验收是否合格",
+          "kind": "decision"
+        },
+        {
+          "id": "returnGoods",
+          "label": "安排退换货",
+          "kind": "task"
+        },
+        {
+          "id": "stocked",
+          "label": "入库完成",
+          "kind": "end"
+        },
+        {
+          "id": "stopped",
+          "label": "采购终止",
+          "kind": "end"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "source": "start",
+          "target": "confirm"
+        },
+        {
+          "id": "e2",
+          "source": "confirm",
+          "target": "needed"
+        },
+        {
+          "id": "e3",
+          "source": "needed",
+          "target": "quote",
+          "label": "需要"
+        },
+        {
+          "id": "e4",
+          "source": "needed",
+          "target": "stopped",
+          "label": "暂不需要"
+        },
+        {
+          "id": "e5",
+          "source": "quote",
+          "target": "compare"
+        },
+        {
+          "id": "e6",
+          "source": "compare",
+          "target": "budget"
+        },
+        {
+          "id": "e7",
+          "source": "budget",
+          "target": "order",
+          "label": "符合预算"
+        },
+        {
+          "id": "e8",
+          "source": "budget",
+          "target": "negotiate",
+          "label": "超出预算"
+        },
+        {
+          "id": "e9",
+          "source": "negotiate",
+          "target": "compare",
+          "label": "重新比较",
+          "kind": "feedback"
+        },
+        {
+          "id": "e10",
+          "source": "order",
+          "target": "receive"
+        },
+        {
+          "id": "e11",
+          "source": "receive",
+          "target": "pass"
+        },
+        {
+          "id": "e12",
+          "source": "pass",
+          "target": "stocked",
+          "label": "合格"
+        },
+        {
+          "id": "e13",
+          "source": "pass",
+          "target": "returnGoods",
+          "label": "不合格"
+        },
+        {
+          "id": "e14",
+          "source": "returnGoods",
+          "target": "receive",
+          "label": "再次验收",
+          "kind": "feedback"
+        }
+      ],
+      "lanes": [],
+      "phases": [],
+      "groups": []
+    },
+    "change": "在下达采购订单前增加核对合同条款，保留议价和退换货回路。",
+    "operations": [
+      {
+        "op": "add_node",
+        "node": {
+          "id": "contractCheck",
+          "label": "核对合同条款",
+          "kind": "task"
+        }
+      },
+      {
+        "op": "update_edge",
+        "id": "e7",
+        "changes": {
+          "target": "contractCheck"
+        }
+      },
+      {
+        "op": "add_edge",
+        "edge": {
+          "id": "e15",
+          "source": "contractCheck",
+          "target": "order"
+        }
+      }
+    ]
+  },
+  {
+    "prompt": "画客户合同签署协作泳道图：客户提交合作意向，销售确认需求后由法务评估合同风险；条款需修订时销售协商后重新评估，可接受则客户确认条款并签署，财务开票，客户付款，财务确认到账并归档。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-swimlane-1",
+      "title": "客户合同签署协作流程",
+      "kind": "swimlane",
+      "nodes": [
+        {
+          "id": "intent",
+          "label": "提交合作意向",
+          "kind": "task",
+          "laneId": "customer",
+          "phaseId": "ph-intake"
+        },
+        {
+          "id": "qualify",
+          "label": "确认合作需求",
+          "kind": "task",
+          "laneId": "sales",
+          "phaseId": "ph-intake"
+        },
+        {
+          "id": "assess",
+          "label": "评估合同风险",
+          "kind": "task",
+          "laneId": "legal",
+          "phaseId": "ph-review"
+        },
+        {
+          "id": "acceptable",
+          "label": "条款是否可接受",
+          "kind": "decision",
+          "laneId": "legal",
+          "phaseId": "ph-review"
+        },
+        {
+          "id": "negotiate",
+          "label": "协商修订条款",
+          "kind": "task",
+          "laneId": "sales",
+          "phaseId": "ph-review"
+        },
+        {
+          "id": "confirm",
+          "label": "确认最终条款",
+          "kind": "task",
+          "laneId": "customer",
+          "phaseId": "ph-sign"
+        },
+        {
+          "id": "sign",
+          "label": "完成合同签署",
+          "kind": "task",
+          "laneId": "customer",
+          "phaseId": "ph-sign"
+        },
+        {
+          "id": "invoice",
+          "label": "开具首付款发票",
+          "kind": "task",
+          "laneId": "finance",
+          "phaseId": "ph-closeout"
+        },
+        {
+          "id": "pay",
+          "label": "支付首付款",
+          "kind": "task",
+          "laneId": "customer",
+          "phaseId": "ph-closeout"
+        },
+        {
+          "id": "verify",
+          "label": "确认到账",
+          "kind": "task",
+          "laneId": "finance",
+          "phaseId": "ph-closeout"
+        },
+        {
+          "id": "done",
+          "label": "合同归档",
+          "kind": "end",
+          "laneId": "finance",
+          "phaseId": "ph-closeout"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "source": "intent",
+          "target": "qualify"
+        },
+        {
+          "id": "e2",
+          "source": "qualify",
+          "target": "assess"
+        },
+        {
+          "id": "e3",
+          "source": "assess",
+          "target": "acceptable"
+        },
+        {
+          "id": "e4",
+          "source": "acceptable",
+          "target": "confirm",
+          "label": "可接受"
+        },
+        {
+          "id": "e5",
+          "source": "acceptable",
+          "target": "negotiate",
+          "label": "需修订"
+        },
+        {
+          "id": "e6",
+          "source": "negotiate",
+          "target": "assess",
+          "label": "重新评估",
+          "kind": "feedback"
+        },
+        {
+          "id": "e7",
+          "source": "confirm",
+          "target": "sign"
+        },
+        {
+          "id": "e8",
+          "source": "sign",
+          "target": "invoice"
+        },
+        {
+          "id": "e9",
+          "source": "invoice",
+          "target": "pay"
+        },
+        {
+          "id": "e10",
+          "source": "pay",
+          "target": "verify"
+        },
+        {
+          "id": "e11",
+          "source": "verify",
+          "target": "done"
+        }
+      ],
+      "lanes": [
+        {
+          "id": "customer",
+          "label": "客户"
+        },
+        {
+          "id": "sales",
+          "label": "销售"
+        },
+        {
+          "id": "legal",
+          "label": "法务"
+        },
+        {
+          "id": "finance",
+          "label": "财务"
+        }
+      ],
+      "phases": [
+        {
+          "id": "ph-intake",
+          "label": "意向确认"
+        },
+        {
+          "id": "ph-review",
+          "label": "条款评审"
+        },
+        {
+          "id": "ph-sign",
+          "label": "签署执行"
+        },
+        {
+          "id": "ph-closeout",
+          "label": "回款归档"
+        }
+      ],
+      "groups": []
+    },
+    "change": "在确认最终条款和完成合同签署之间增加核对签署主体，保留条款修订回路。",
+    "operations": [
+      {
+        "op": "add_node",
+        "node": {
+          "id": "subjectCheck",
+          "label": "核对签署主体",
+          "kind": "task",
+          "laneId": "legal",
+          "phaseId": "ph-sign"
+        }
+      },
+      {
+        "op": "update_edge",
+        "id": "e7",
+        "changes": {
+          "target": "subjectCheck"
+        }
+      },
+      {
+        "op": "add_edge",
+        "edge": {
+          "id": "e12",
+          "source": "subjectCheck",
+          "target": "sign"
+        }
+      }
+    ]
+  },
+  {
+    "prompt": "画线上订单履约泳道图：客户提交订单，客服审核并判断库存；库存不足时沟通缺货方案，客户接受替代则继续拣货，不接受则取消订单；库存充足或接受替代后仓库拣选、复核打包，物流运输，客户收货后订单完成。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-swimlane-2",
+      "title": "线上订单履约流程",
+      "kind": "swimlane",
+      "nodes": [
+        {
+          "id": "submit",
+          "label": "提交订单",
+          "kind": "task",
+          "laneId": "customer",
+          "phaseId": "ph-order"
+        },
+        {
+          "id": "review",
+          "label": "审核订单信息",
+          "kind": "task",
+          "laneId": "service",
+          "phaseId": "ph-order"
+        },
+        {
+          "id": "stock",
+          "label": "库存是否充足",
+          "kind": "decision",
+          "laneId": "service",
+          "phaseId": "ph-order"
+        },
+        {
+          "id": "contact",
+          "label": "沟通缺货方案",
+          "kind": "task",
+          "laneId": "service",
+          "phaseId": "ph-order"
+        },
+        {
+          "id": "substitute",
+          "label": "是否接受替代",
+          "kind": "decision",
+          "laneId": "customer",
+          "phaseId": "ph-order"
+        },
+        {
+          "id": "cancel",
+          "label": "取消订单",
+          "kind": "end",
+          "laneId": "customer",
+          "phaseId": "ph-order"
+        },
+        {
+          "id": "pick",
+          "label": "拣选商品",
+          "kind": "task",
+          "laneId": "warehouse",
+          "phaseId": "ph-prepare"
+        },
+        {
+          "id": "pack",
+          "label": "复核并打包",
+          "kind": "task",
+          "laneId": "warehouse",
+          "phaseId": "ph-prepare"
+        },
+        {
+          "id": "ship",
+          "label": "揽收并运输",
+          "kind": "task",
+          "laneId": "logistics",
+          "phaseId": "ph-delivery"
+        },
+        {
+          "id": "receive",
+          "label": "确认收货",
+          "kind": "task",
+          "laneId": "customer",
+          "phaseId": "ph-delivery"
+        },
+        {
+          "id": "done",
+          "label": "订单完成",
+          "kind": "end",
+          "laneId": "service",
+          "phaseId": "ph-delivery"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "source": "submit",
+          "target": "review"
+        },
+        {
+          "id": "e2",
+          "source": "review",
+          "target": "stock"
+        },
+        {
+          "id": "e3",
+          "source": "stock",
+          "target": "pick",
+          "label": "库存充足"
+        },
+        {
+          "id": "e4",
+          "source": "stock",
+          "target": "contact",
+          "label": "库存不足"
+        },
+        {
+          "id": "e5",
+          "source": "contact",
+          "target": "substitute"
+        },
+        {
+          "id": "e6",
+          "source": "substitute",
+          "target": "pick",
+          "label": "接受替代"
+        },
+        {
+          "id": "e7",
+          "source": "substitute",
+          "target": "cancel",
+          "label": "不接受"
+        },
+        {
+          "id": "e8",
+          "source": "pick",
+          "target": "pack"
+        },
+        {
+          "id": "e9",
+          "source": "pack",
+          "target": "ship"
+        },
+        {
+          "id": "e10",
+          "source": "ship",
+          "target": "receive"
+        },
+        {
+          "id": "e11",
+          "source": "receive",
+          "target": "done"
+        }
+      ],
+      "lanes": [
+        {
+          "id": "customer",
+          "label": "客户"
+        },
+        {
+          "id": "service",
+          "label": "客服"
+        },
+        {
+          "id": "warehouse",
+          "label": "仓库"
+        },
+        {
+          "id": "logistics",
+          "label": "物流"
+        }
+      ],
+      "phases": [
+        {
+          "id": "ph-order",
+          "label": "下单审核"
+        },
+        {
+          "id": "ph-prepare",
+          "label": "拣货备货"
+        },
+        {
+          "id": "ph-delivery",
+          "label": "配送签收"
+        }
+      ],
+      "groups": []
+    },
+    "change": "在提交订单和审核订单信息之间增加收货地址核验：地址正常则继续审核，地址异常则由客户修正后重新核验。",
+    "operations": [
+      {
+        "op": "add_node",
+        "node": {
+          "id": "verifyAddress",
+          "label": "核验收货地址",
+          "kind": "task",
+          "laneId": "service",
+          "phaseId": "ph-order"
+        }
+      },
+      {
+        "op": "add_node",
+        "node": {
+          "id": "addressValid",
+          "label": "地址是否有效",
+          "kind": "decision",
+          "laneId": "service",
+          "phaseId": "ph-order"
+        }
+      },
+      {
+        "op": "add_node",
+        "node": {
+          "id": "fixAddress",
+          "label": "修正收货地址",
+          "kind": "task",
+          "laneId": "customer",
+          "phaseId": "ph-order"
+        }
+      },
+      {
+        "op": "update_edge",
+        "id": "e1",
+        "changes": {
+          "target": "verifyAddress"
+        }
+      },
+      {
+        "op": "add_edge",
+        "edge": {
+          "id": "e12",
+          "source": "verifyAddress",
+          "target": "addressValid"
+        }
+      },
+      {
+        "op": "add_edge",
+        "edge": {
+          "id": "e13",
+          "source": "addressValid",
+          "target": "review",
+          "label": "地址正常"
+        }
+      },
+      {
+        "op": "add_edge",
+        "edge": {
+          "id": "e14",
+          "source": "addressValid",
+          "target": "fixAddress",
+          "label": "地址异常"
+        }
+      },
+      {
+        "op": "add_edge",
+        "edge": {
+          "id": "e15",
+          "source": "fixAddress",
+          "target": "verifyAddress",
+          "label": "重新核验",
+          "kind": "feedback"
+        }
+      }
+    ]
+  },
+  {
+    "prompt": "画产品需求迭代泳道图：业务方提出需求，产品经理梳理背景；目标不清时业务方补充场景，清晰后形成产品方案并评审，未通过则修改后重评，通过后研发实现、测试验收，缺陷由研发修复并重测，最终发布并由业务方确认验收。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-swimlane-3",
+      "title": "产品需求迭代流程",
+      "kind": "swimlane",
+      "nodes": [
+        {
+          "id": "submit",
+          "label": "提出业务需求",
+          "kind": "task",
+          "laneId": "business",
+          "phaseId": "ph-collect"
+        },
+        {
+          "id": "sort",
+          "label": "梳理需求背景",
+          "kind": "task",
+          "laneId": "pm",
+          "phaseId": "ph-collect"
+        },
+        {
+          "id": "clear",
+          "label": "目标是否清晰",
+          "kind": "decision",
+          "laneId": "pm",
+          "phaseId": "ph-collect"
+        },
+        {
+          "id": "supplement",
+          "label": "补充业务场景",
+          "kind": "task",
+          "laneId": "business",
+          "phaseId": "ph-collect"
+        },
+        {
+          "id": "design",
+          "label": "形成产品方案",
+          "kind": "task",
+          "laneId": "pm",
+          "phaseId": "ph-review"
+        },
+        {
+          "id": "reviewPass",
+          "label": "评审是否通过",
+          "kind": "decision",
+          "laneId": "pm",
+          "phaseId": "ph-review"
+        },
+        {
+          "id": "revise",
+          "label": "修改产品方案",
+          "kind": "task",
+          "laneId": "pm",
+          "phaseId": "ph-review"
+        },
+        {
+          "id": "implement",
+          "label": "开发功能",
+          "kind": "task",
+          "laneId": "dev",
+          "phaseId": "ph-develop"
+        },
+        {
+          "id": "test",
+          "label": "执行验收测试",
+          "kind": "task",
+          "laneId": "qa",
+          "phaseId": "ph-verify"
+        },
+        {
+          "id": "acceptancePass",
+          "label": "验收是否通过",
+          "kind": "decision",
+          "laneId": "qa",
+          "phaseId": "ph-verify"
+        },
+        {
+          "id": "fix",
+          "label": "修复验收缺陷",
+          "kind": "task",
+          "laneId": "dev",
+          "phaseId": "ph-verify"
+        },
+        {
+          "id": "release",
+          "label": "发布功能",
+          "kind": "task",
+          "laneId": "pm",
+          "phaseId": "ph-verify"
+        },
+        {
+          "id": "accept",
+          "label": "确认业务验收",
+          "kind": "task",
+          "laneId": "business",
+          "phaseId": "ph-verify"
+        },
+        {
+          "id": "done",
+          "label": "迭代完成",
+          "kind": "end",
+          "laneId": "pm",
+          "phaseId": "ph-verify"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "source": "submit",
+          "target": "sort"
+        },
+        {
+          "id": "e2",
+          "source": "sort",
+          "target": "clear"
+        },
+        {
+          "id": "e3",
+          "source": "clear",
+          "target": "design",
+          "label": "目标清晰"
+        },
+        {
+          "id": "e4",
+          "source": "clear",
+          "target": "supplement",
+          "label": "目标不清"
+        },
+        {
+          "id": "e5",
+          "source": "supplement",
+          "target": "sort",
+          "label": "重新梳理",
+          "kind": "feedback"
+        },
+        {
+          "id": "e6",
+          "source": "design",
+          "target": "reviewPass"
+        },
+        {
+          "id": "e7",
+          "source": "reviewPass",
+          "target": "implement",
+          "label": "通过"
+        },
+        {
+          "id": "e8",
+          "source": "reviewPass",
+          "target": "revise",
+          "label": "未通过"
+        },
+        {
+          "id": "e9",
+          "source": "revise",
+          "target": "reviewPass",
+          "label": "再次评审",
+          "kind": "feedback"
+        },
+        {
+          "id": "e10",
+          "source": "implement",
+          "target": "test"
+        },
+        {
+          "id": "e11",
+          "source": "test",
+          "target": "acceptancePass"
+        },
+        {
+          "id": "e12",
+          "source": "acceptancePass",
+          "target": "release",
+          "label": "通过"
+        },
+        {
+          "id": "e13",
+          "source": "acceptancePass",
+          "target": "fix",
+          "label": "未通过"
+        },
+        {
+          "id": "e14",
+          "source": "fix",
+          "target": "test",
+          "label": "重新测试",
+          "kind": "feedback"
+        },
+        {
+          "id": "e15",
+          "source": "release",
+          "target": "accept"
+        },
+        {
+          "id": "e16",
+          "source": "accept",
+          "target": "done"
+        }
+      ],
+      "lanes": [
+        {
+          "id": "business",
+          "label": "业务方"
+        },
+        {
+          "id": "pm",
+          "label": "产品经理"
+        },
+        {
+          "id": "dev",
+          "label": "研发"
+        },
+        {
+          "id": "qa",
+          "label": "测试"
+        }
+      ],
+      "phases": [
+        {
+          "id": "ph-collect",
+          "label": "需求收集"
+        },
+        {
+          "id": "ph-review",
+          "label": "需求评审"
+        },
+        {
+          "id": "ph-develop",
+          "label": "开发实现"
+        },
+        {
+          "id": "ph-verify",
+          "label": "验证发布"
+        }
+      ],
+      "groups": []
+    },
+    "change": "在形成产品方案和评审决策之间增加补充验收标准，保留需求修改和缺陷修复回路。",
+    "operations": [
+      {
+        "op": "add_node",
+        "node": {
+          "id": "acceptanceCriteria",
+          "label": "补充验收标准",
+          "kind": "task",
+          "laneId": "pm",
+          "phaseId": "ph-review"
+        }
+      },
+      {
+        "op": "update_edge",
+        "id": "e6",
+        "changes": {
+          "target": "acceptanceCriteria"
+        }
+      },
+      {
+        "op": "add_edge",
+        "edge": {
+          "id": "e17",
+          "source": "acceptanceCriteria",
+          "target": "reviewPass"
+        }
+      }
+    ]
+  },
+  {
+    "prompt": "画客户投诉升级处理泳道图：客户提交投诉，客服登记并检查信息；材料不全由客户补充后重新登记，完整后质量团队核查事实，责任不清则复查证据，明确后主管制定方案并征求客户认可，不认可则调整方案，认可后执行补偿或纠正，质量团队复盘并关闭投诉。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-swimlane-4",
+      "title": "客户投诉升级处理流程",
+      "kind": "swimlane",
+      "nodes": [
+        {
+          "id": "complain",
+          "label": "提交投诉",
+          "kind": "task",
+          "laneId": "customer",
+          "phaseId": "ph-accept"
+        },
+        {
+          "id": "register",
+          "label": "登记投诉信息",
+          "kind": "task",
+          "laneId": "service",
+          "phaseId": "ph-accept"
+        },
+        {
+          "id": "complete",
+          "label": "信息是否完整",
+          "kind": "decision",
+          "laneId": "service",
+          "phaseId": "ph-accept"
+        },
+        {
+          "id": "supplement",
+          "label": "补充投诉材料",
+          "kind": "task",
+          "laneId": "customer",
+          "phaseId": "ph-accept"
+        },
+        {
+          "id": "investigate",
+          "label": "核查事实经过",
+          "kind": "task",
+          "laneId": "quality",
+          "phaseId": "ph-investigate"
+        },
+        {
+          "id": "responsible",
+          "label": "责任是否明确",
+          "kind": "decision",
+          "laneId": "quality",
+          "phaseId": "ph-investigate"
+        },
+        {
+          "id": "recheck",
+          "label": "复查争议证据",
+          "kind": "task",
+          "laneId": "quality",
+          "phaseId": "ph-investigate"
+        },
+        {
+          "id": "plan",
+          "label": "制定处理方案",
+          "kind": "task",
+          "laneId": "supervisor",
+          "phaseId": "ph-handle"
+        },
+        {
+          "id": "confirm",
+          "label": "客户是否认可",
+          "kind": "decision",
+          "laneId": "customer",
+          "phaseId": "ph-handle"
+        },
+        {
+          "id": "adjust",
+          "label": "调整处理方案",
+          "kind": "task",
+          "laneId": "supervisor",
+          "phaseId": "ph-handle"
+        },
+        {
+          "id": "execute",
+          "label": "执行补偿或纠正",
+          "kind": "task",
+          "laneId": "supervisor",
+          "phaseId": "ph-handle"
+        },
+        {
+          "id": "review",
+          "label": "复盘根本原因",
+          "kind": "task",
+          "laneId": "quality",
+          "phaseId": "ph-review"
+        },
+        {
+          "id": "done",
+          "label": "投诉关闭",
+          "kind": "end",
+          "laneId": "service",
+          "phaseId": "ph-review"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "source": "complain",
+          "target": "register"
+        },
+        {
+          "id": "e2",
+          "source": "register",
+          "target": "complete"
+        },
+        {
+          "id": "e3",
+          "source": "complete",
+          "target": "investigate",
+          "label": "完整"
+        },
+        {
+          "id": "e4",
+          "source": "complete",
+          "target": "supplement",
+          "label": "不完整"
+        },
+        {
+          "id": "e5",
+          "source": "supplement",
+          "target": "register",
+          "label": "重新登记",
+          "kind": "feedback"
+        },
+        {
+          "id": "e6",
+          "source": "investigate",
+          "target": "responsible"
+        },
+        {
+          "id": "e7",
+          "source": "responsible",
+          "target": "plan",
+          "label": "明确"
+        },
+        {
+          "id": "e8",
+          "source": "responsible",
+          "target": "recheck",
+          "label": "不明确"
+        },
+        {
+          "id": "e9",
+          "source": "recheck",
+          "target": "investigate",
+          "label": "重新核查",
+          "kind": "feedback"
+        },
+        {
+          "id": "e10",
+          "source": "plan",
+          "target": "confirm"
+        },
+        {
+          "id": "e11",
+          "source": "confirm",
+          "target": "execute",
+          "label": "认可"
+        },
+        {
+          "id": "e12",
+          "source": "confirm",
+          "target": "adjust",
+          "label": "不认可"
+        },
+        {
+          "id": "e13",
+          "source": "adjust",
+          "target": "plan",
+          "label": "重新制定",
+          "kind": "feedback"
+        },
+        {
+          "id": "e14",
+          "source": "execute",
+          "target": "review"
+        },
+        {
+          "id": "e15",
+          "source": "review",
+          "target": "done"
+        }
+      ],
+      "lanes": [
+        {
+          "id": "customer",
+          "label": "客户"
+        },
+        {
+          "id": "service",
+          "label": "客服"
+        },
+        {
+          "id": "supervisor",
+          "label": "业务主管"
+        },
+        {
+          "id": "quality",
+          "label": "质量团队"
+        }
+      ],
+      "phases": [
+        {
+          "id": "ph-accept",
+          "label": "受理登记"
+        },
+        {
+          "id": "ph-investigate",
+          "label": "调查定责"
+        },
+        {
+          "id": "ph-handle",
+          "label": "方案处理"
+        },
+        {
+          "id": "ph-review",
+          "label": "复盘改进"
+        }
+      ],
+      "groups": []
+    },
+    "change": "在制定处理方案和征求客户认可之间增加同步处理进度，保留客户不认可时的方案调整回路。",
+    "operations": [
+      {
+        "op": "add_node",
+        "node": {
+          "id": "progressSync",
+          "label": "同步处理进度",
+          "kind": "task",
+          "laneId": "supervisor",
+          "phaseId": "ph-handle"
+        }
+      },
+      {
+        "op": "update_edge",
+        "id": "e10",
+        "changes": {
+          "target": "progressSync"
+        }
+      },
+      {
+        "op": "add_edge",
+        "edge": {
+          "id": "e16",
+          "source": "progressSync",
+          "target": "confirm"
+        }
+      }
+    ]
+  },
+  {
+    "prompt": "画数据变更发布泳道图：业务申请方提交变更，数据工程核对范围，数据负责人决定是否批准；不批准则反馈原因并终止，批准后数据工程备份并实施变更，再验证结果，不符合预期先回滚并重新评估，符合预期由运维观察指标、申请方确认结果，负责人关闭变更。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-swimlane-5",
+      "title": "数据变更发布流程",
+      "kind": "swimlane",
+      "nodes": [
+        {
+          "id": "submit",
+          "label": "提交变更申请",
+          "kind": "task",
+          "laneId": "requester",
+          "phaseId": "ph-apply"
+        },
+        {
+          "id": "triage",
+          "label": "核对变更范围",
+          "kind": "task",
+          "laneId": "engineer",
+          "phaseId": "ph-assess"
+        },
+        {
+          "id": "approve",
+          "label": "是否批准变更",
+          "kind": "decision",
+          "laneId": "owner",
+          "phaseId": "ph-assess"
+        },
+        {
+          "id": "rejectNotice",
+          "label": "反馈驳回原因",
+          "kind": "task",
+          "laneId": "owner",
+          "phaseId": "ph-assess"
+        },
+        {
+          "id": "terminated",
+          "label": "变更终止",
+          "kind": "end",
+          "laneId": "owner",
+          "phaseId": "ph-assess"
+        },
+        {
+          "id": "backup",
+          "label": "备份受影响数据",
+          "kind": "task",
+          "laneId": "engineer",
+          "phaseId": "ph-implement"
+        },
+        {
+          "id": "implement",
+          "label": "执行数据变更",
+          "kind": "task",
+          "laneId": "engineer",
+          "phaseId": "ph-implement"
+        },
+        {
+          "id": "validate",
+          "label": "结果是否符合预期",
+          "kind": "decision",
+          "laneId": "engineer",
+          "phaseId": "ph-verify"
+        },
+        {
+          "id": "rollback",
+          "label": "执行回滚",
+          "kind": "task",
+          "laneId": "engineer",
+          "phaseId": "ph-verify"
+        },
+        {
+          "id": "monitor",
+          "label": "观察业务指标",
+          "kind": "task",
+          "laneId": "ops",
+          "phaseId": "ph-verify"
+        },
+        {
+          "id": "confirm",
+          "label": "确认业务结果",
+          "kind": "task",
+          "laneId": "requester",
+          "phaseId": "ph-verify"
+        },
+        {
+          "id": "done",
+          "label": "变更关闭",
+          "kind": "end",
+          "laneId": "owner",
+          "phaseId": "ph-verify"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "source": "submit",
+          "target": "triage"
+        },
+        {
+          "id": "e2",
+          "source": "triage",
+          "target": "approve"
+        },
+        {
+          "id": "e3",
+          "source": "approve",
+          "target": "backup",
+          "label": "批准"
+        },
+        {
+          "id": "e4",
+          "source": "approve",
+          "target": "rejectNotice",
+          "label": "不批准"
+        },
+        {
+          "id": "e5",
+          "source": "rejectNotice",
+          "target": "terminated"
+        },
+        {
+          "id": "e6",
+          "source": "backup",
+          "target": "implement"
+        },
+        {
+          "id": "e7",
+          "source": "implement",
+          "target": "validate"
+        },
+        {
+          "id": "e8",
+          "source": "validate",
+          "target": "monitor",
+          "label": "符合预期"
+        },
+        {
+          "id": "e9",
+          "source": "validate",
+          "target": "rollback",
+          "label": "不符合预期"
+        },
+        {
+          "id": "e10",
+          "source": "rollback",
+          "target": "triage",
+          "label": "重新评估",
+          "kind": "feedback"
+        },
+        {
+          "id": "e11",
+          "source": "monitor",
+          "target": "confirm"
+        },
+        {
+          "id": "e12",
+          "source": "confirm",
+          "target": "done"
+        }
+      ],
+      "lanes": [
+        {
+          "id": "requester",
+          "label": "业务申请方"
+        },
+        {
+          "id": "owner",
+          "label": "数据负责人"
+        },
+        {
+          "id": "engineer",
+          "label": "数据工程"
+        },
+        {
+          "id": "ops",
+          "label": "运维"
+        }
+      ],
+      "phases": [
+        {
+          "id": "ph-apply",
+          "label": "变更申请"
+        },
+        {
+          "id": "ph-assess",
+          "label": "影响评估"
+        },
+        {
+          "id": "ph-implement",
+          "label": "实施变更"
+        },
+        {
+          "id": "ph-verify",
+          "label": "验证观察"
+        }
+      ],
+      "groups": []
+    },
+    "change": "在备份受影响数据和执行数据变更之间增加脚本预演：预演通过才实施，未通过则修正脚本后重新预演。",
+    "operations": [
+      {
+        "op": "add_node",
+        "node": {
+          "id": "rehearseScript",
+          "label": "预演变更脚本",
+          "kind": "task",
+          "laneId": "engineer",
+          "phaseId": "ph-implement"
+        }
+      },
+      {
+        "op": "add_node",
+        "node": {
+          "id": "rehearsalPass",
+          "label": "预演是否通过",
+          "kind": "decision",
+          "laneId": "engineer",
+          "phaseId": "ph-implement"
+        }
+      },
+      {
+        "op": "add_node",
+        "node": {
+          "id": "fixScript",
+          "label": "修正变更脚本",
+          "kind": "task",
+          "laneId": "engineer",
+          "phaseId": "ph-implement"
+        }
+      },
+      {
+        "op": "update_edge",
+        "id": "e6",
+        "changes": {
+          "target": "rehearseScript"
+        }
+      },
+      {
+        "op": "add_edge",
+        "edge": {
+          "id": "e13",
+          "source": "rehearseScript",
+          "target": "rehearsalPass"
+        }
+      },
+      {
+        "op": "add_edge",
+        "edge": {
+          "id": "e14",
+          "source": "rehearsalPass",
+          "target": "implement",
+          "label": "通过"
+        }
+      },
+      {
+        "op": "add_edge",
+        "edge": {
+          "id": "e15",
+          "source": "rehearsalPass",
+          "target": "fixScript",
+          "label": "未通过"
+        }
+      },
+      {
+        "op": "add_edge",
+        "edge": {
+          "id": "e16",
+          "source": "fixScript",
+          "target": "rehearseScript",
+          "label": "重新预演",
+          "kind": "feedback"
+        }
+      }
+    ]
+  }
+]

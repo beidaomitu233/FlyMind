@@ -22,7 +22,10 @@ export const flymindDocumentation:readonly DocumentationSection[]=[
   {kind:'action',label:'带我熟悉工作台',event:'start-tour'},
   {kind:'steps',items:['在侧栏新建图形，输入名称并选择类型即可，分组可选。列表和分组旁都有导入入口；也能直接拖入文件。Agent 新建图形必须按当前任务归组。','双击修改文字，拖动节点、尺寸或连线；等待“已保存”后再离开或导出。','自动排版和横竖切换会调整人工位置、折点，确认后才执行；普通保存不自动重排。“适合画布”只调整视角。','继续让 AI 修改时，要求先读取这张图的最新修订，保留无关的人工布局与样式。','从导出菜单下载所需格式。导出仍在运行时等待原任务，不重复新建同一张图。']},
   {kind:'cards',items:[{title:'PNG / SVG',text:'实际生成的图片与矢量文件。'},{title:'draw.io',text:'保留原生图元，可继续编辑。'},{title:'JSON 内容数据',text:'仅业务内容，适合交给 AI。'},{title:'工作区文件',text:'单图完整 project.json，含内容与人工渲染。'}]},
-  {kind:'paragraph',text:'业务图有 PNG、SVG、drawio、json、project.json 五种制品。仅画布图没有业务内容 JSON，需显式业务映射后才能让 AI 按业务字段修改。'},
+  {kind:'paragraph',text:'业务图通用的五种制品为 PNG、SVG、drawio、json 和 project.json。仅画布图需先映射业务内容，才能导出内容 JSON 或交给 AI 修改。'},
+  {kind:'paragraph',text:'从列表或分组打开「导入图形 → 粘贴内容」，粘贴 Markdown 标题和缩进列表，或一份 FlyMind 图形 JSON。点击「预检内容」后可返回修改，确认导入才会保存。'},
+  {kind:'notice',title:'用键盘整理脑图',text:'打开大纲，从查找框按 ↓ 进入主题列表。用方向键浏览或折展分支，按 F2 改名，回车保存，Esc 取消。清空搜索后，按 Tab 将主题移到上一同级主题下，按 Shift+Tab 提升一级。在画布中按 Tab 则会创建子主题。'},
+  {kind:'paragraph',text:'选择「导出 → Markdown 大纲」可下载脑图标题和层级，包括折叠的分支。多行标题会合并为一行。要保留独立说明、配色和手动排版，请下载工作区文件。同目录同名的完整项目、JSON 与大纲一起导入时，内容一致会优先保留完整项目。首选文件预检失败时，可点「改用此文件」选择其他副本。'},
   {kind:'notice',title:'删除节点时保留一致关系',text:'若普通 Delete 留下关联悬空线导致保存被拒，先撤销，再用 Ctrl+Delete 一并删除节点和关联线。脑图使用“删除当前分支”时先核对确认范围。'}]},
  {id:'mcp',title:'连接 AI',kicker:'一句话交给你的 Agent',description:'复制消息交给 Agent，再由你在浏览器里授权。',blocks:[
   {kind:'paragraph',text:'使用支持 MCP 的 Agent，例如 Codex、WorkBuddy，连接 FlyMind 后即可继续编辑当前云端图形。'},

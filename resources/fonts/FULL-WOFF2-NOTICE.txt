@@ -1,0 +1,16 @@
+FlyMind full WOFF2 derivative of Noto Sans CJK SC Regular.
+Copyright 2014-2021 Adobe (http://www.adobe.com/).
+Source: notofonts/noto-cjk commit 523d033d6cb47f4a80c58a35753646f5c3608a78.
+License: SIL Open Font License 1.1; see OFL.txt and embedded metadata.
+
+Source OTF: 16,437,364 bytes, SHA-256
+2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b
+Full WOFF2: 13,402,348 bytes, SHA-256
+1c3991f4b46c54a73adb930978a28777f8a56f09fb275a85ffd8eb6dad46045d
+Generated offline with fontTools 4.60.1 and Brotli 1.1.0 (quality 5),
+TTFont recalcBBoxes=False, recalcTimestamp=False, reorderTables=False.
+Independent fontTools verification found 65,535 identical ordered glyphs and
+44,810 identical best-cmap mappings. CFF, cmap, hmtx, vmtx, hhea, vhea,
+GSUB, GPOS and all other common tables except head matched byte-for-byte.
+head changed offsets 8-11 and 16; an empty DSIG table was omitted. The fonts
+are not byte-identical. This evidence does not establish browser pixel equality.

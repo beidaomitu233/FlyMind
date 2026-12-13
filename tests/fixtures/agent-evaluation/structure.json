@@ -1,0 +1,529 @@
+[
+  {
+    "prompt": "为电商订单履约平台画总体架构，包含用户触点、订单业务、履约服务、平台支撑和数据资源，突出订单、库存、仓储与配送协同。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-architecture-1",
+      "title": "电商订单履约平台总体架构",
+      "kind": "architecture",
+      "nodes": [
+        {"id": "shopApp", "label": "电商小程序", "kind": "module", "groupId": "access", "items": ["商品浏览", "下单支付", "订单查询"]},
+        {"id": "merchantOps", "label": "商家运营台", "kind": "module", "groupId": "access", "items": ["商品管理", "发货处理", "售后工单"]},
+        {"id": "serviceDesk", "label": "客服工作台", "kind": "module", "groupId": "access", "items": ["订单检索", "异常介入"], "badge": "内部"},
+        {"id": "orderCenter", "label": "订单中心", "kind": "module", "groupId": "business", "items": ["订单创建", "状态机", "拆合单"]},
+        {"id": "paymentCenter", "label": "支付结算", "kind": "module", "groupId": "business", "items": ["支付单", "退款单", "对账单"]},
+        {"id": "promotionCenter", "label": "营销中心", "kind": "module", "groupId": "business", "items": ["优惠券", "活动资格"], "badge": "共享"},
+        {"id": "afterSales", "label": "售后中心", "kind": "module", "groupId": "business", "items": ["退换申请", "责任判定"]},
+        {"id": "inventoryService", "label": "库存服务", "kind": "module", "groupId": "fulfillment", "items": ["库存预占", "库存释放", "库存同步"]},
+        {"id": "warehouseService", "label": "仓储服务", "kind": "module", "groupId": "fulfillment", "items": ["拣货波次", "出库复核", "仓内交接"]},
+        {"id": "transportService", "label": "配送服务", "kind": "module", "groupId": "fulfillment", "items": ["运单创建", "轨迹跟踪", "签收回传"]},
+        {"id": "exceptionService", "label": "履约异常", "kind": "module", "groupId": "fulfillment", "items": ["缺货识别", "超时预警", "补偿建议"]},
+        {"id": "gatewayService", "label": "接入网关", "kind": "module", "groupId": "support", "items": ["身份认证", "接口路由", "限流熔断"]},
+        {"id": "messageCenter", "label": "消息中心", "kind": "module", "groupId": "support", "items": ["订单事件", "履约事件", "通知触达"]},
+        {"id": "workflowEngine", "label": "规则引擎", "kind": "module", "groupId": "support", "items": ["履约策略", "超时规则", "人工审批"]},
+        {"id": "operationMonitor", "label": "运营监控", "kind": "module", "groupId": "support", "items": ["履约看板", "告警处置"]},
+        {"id": "orderRepository", "label": "订单数据", "kind": "module", "groupId": "data", "items": ["订单主档", "状态流水"]},
+        {"id": "inventoryRepository", "label": "库存数据", "kind": "module", "groupId": "data", "items": ["仓内库存", "渠道占用"]},
+        {"id": "logisticsRepository", "label": "物流数据", "kind": "module", "groupId": "data", "items": ["运单轨迹", "签收凭证"]},
+        {"id": "analyticsRepository", "label": "分析数据", "kind": "module", "groupId": "data", "items": ["履约指标", "时效分析"], "badge": "离线"}
+      ],
+      "edges": [
+        {"id": "e_shop_order", "source": "shopApp", "target": "orderCenter", "label": "订单请求"},
+        {"id": "e_merchant_order", "source": "merchantOps", "target": "orderCenter", "label": "商家订单"},
+        {"id": "e_order_inventory", "source": "orderCenter", "target": "inventoryService", "label": "库存占用"},
+        {"id": "e_inventory_message", "source": "inventoryService", "target": "messageCenter", "label": "库存事件"},
+        {"id": "e_warehouse_message", "source": "warehouseService", "target": "messageCenter", "label": "出库事件"},
+        {"id": "e_exception_monitor", "source": "exceptionService", "target": "operationMonitor", "label": "异常告警"},
+        {"id": "e_order_store", "source": "orderCenter", "target": "orderRepository"},
+        {"id": "e_inventory_store", "source": "inventoryService", "target": "inventoryRepository"},
+        {"id": "e_transport_store", "source": "transportService", "target": "logisticsRepository"}
+      ],
+      "lanes": [],
+      "phases": [],
+      "groups": [
+        {"id": "access", "label": "用户触点层"},
+        {"id": "business", "label": "订单业务层"},
+        {"id": "fulfillment", "label": "履约服务层"},
+        {"id": "support", "label": "平台支撑层"},
+        {"id": "data", "label": "数据资源层"}
+      ]
+    },
+    "change": "补充履约时效预测模块，承担订单时效预测和超时风险评分。",
+    "operations": [
+      {"op": "add_node", "node": {"id": "slaPrediction", "label": "时效预测", "kind": "module", "groupId": "fulfillment", "items": ["时效预测", "风险评分"]}}
+    ]
+  },
+  {
+    "prompt": "画政务一网通办平台架构，覆盖办事入口、事项办理、协同审批、公共支撑和政务数据，体现跨部门材料复用与统一反馈。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-architecture-2",
+      "title": "政务一网通办平台架构",
+      "kind": "architecture",
+      "nodes": [
+        {"id": "citizenPortal", "label": "政务服务网", "kind": "module", "groupId": "access", "items": ["事项查询", "在线申报", "进度查询"]},
+        {"id": "mobileApp", "label": "移动政务端", "kind": "module", "groupId": "access", "items": ["扫码办事", "消息提醒", "电子证照"]},
+        {"id": "selfService", "label": "自助终端", "kind": "module", "groupId": "access", "items": ["材料打印", "证明开具"], "badge": "线下"},
+        {"id": "matterCatalog", "label": "事项管理", "kind": "module", "groupId": "service", "items": ["事项清单", "办事指南", "材料标准"]},
+        {"id": "applicationService", "label": "申报受理", "kind": "module", "groupId": "service", "items": ["表单填报", "材料提交", "补正通知"]},
+        {"id": "licenseService", "label": "证照服务", "kind": "module", "groupId": "service", "items": ["证照签发", "证照加注", "证照核验"]},
+        {"id": "feedbackService", "label": "统一反馈", "kind": "module", "groupId": "service", "items": ["办理进度", "结果通知", "评价回访"]},
+        {"id": "jointApproval", "label": "并联审批", "kind": "module", "groupId": "collaboration", "items": ["任务分发", "部门会签", "时限跟踪"]},
+        {"id": "materialReuse", "label": "材料复用", "kind": "module", "groupId": "collaboration", "items": ["材料归集", "免提交核验", "引用留痕"]},
+        {"id": "departmentAgent", "label": "部门办理端", "kind": "module", "groupId": "collaboration", "items": ["受理审查", "审批决定", "结果回传"]},
+        {"id": "supervision", "label": "办件监督", "kind": "module", "groupId": "collaboration", "items": ["超期预警", "异常督办", "效能统计"]},
+        {"id": "identityCenter", "label": "统一身份认证", "kind": "module", "groupId": "support", "items": ["实名认证", "法人认证", "授权代办"]},
+        {"id": "electronicSeal", "label": "电子签章", "kind": "module", "groupId": "support", "items": ["印章管理", "签署存证"]},
+        {"id": "notifyCenter", "label": "通知中心", "kind": "module", "groupId": "support", "items": ["短信提醒", "站内消息"]},
+        {"id": "licenseRepository", "label": "电子证照库", "kind": "module", "groupId": "data", "items": ["证照目录", "证照文件"]},
+        {"id": "matterRepository", "label": "办件数据库", "kind": "module", "groupId": "data", "items": ["申报数据", "审批记录"]},
+        {"id": "sharingPlatform", "label": "数据共享平台", "kind": "module", "groupId": "data", "items": ["部门接口", "交换日志"]}
+      ],
+      "edges": [
+        {"id": "e_portal_apply", "source": "citizenPortal", "target": "applicationService", "label": "申报表单"},
+        {"id": "e_mobile_apply", "source": "mobileApp", "target": "applicationService", "label": "移动申报数据"},
+        {"id": "e_apply_joint", "source": "applicationService", "target": "jointApproval", "label": "审批任务"},
+        {"id": "e_joint_department", "source": "jointApproval", "target": "departmentAgent", "label": "会签任务"},
+        {"id": "e_apply_identity", "source": "applicationService", "target": "identityCenter", "label": "身份核验"},
+        {"id": "e_feedback_notify", "source": "feedbackService", "target": "notifyCenter", "label": "结果通知"},
+        {"id": "e_license_store", "source": "licenseService", "target": "licenseRepository"},
+        {"id": "e_joint_store", "source": "jointApproval", "target": "matterRepository"},
+        {"id": "e_reuse_sharing", "source": "materialReuse", "target": "sharingPlatform", "label": "材料共享"}
+      ],
+      "lanes": [],
+      "phases": [],
+      "groups": [
+        {"id": "access", "label": "办事入口层"},
+        {"id": "service", "label": "事项服务层"},
+        {"id": "collaboration", "label": "协同审批层"},
+        {"id": "support", "label": "公共支撑层"},
+        {"id": "data", "label": "政务数据层"}
+      ]
+    },
+    "change": "补充电子材料预审模块，承担材料完整性检查和格式校验。",
+    "operations": [
+      {"op": "add_node", "node": {"id": "materialPrecheck", "label": "材料预审", "kind": "module", "groupId": "service", "items": ["完整性检查", "格式校验"]}}
+    ]
+  },
+  {
+    "prompt": "为离散制造质量追溯平台设计总体架构，包含生产现场、质量业务、追溯服务、工业支撑和数据资产，突出批次、工序、检测设备与质量分析的关系，并以质量治理闭环贯穿各层。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-architecture-3",
+      "title": "离散制造质量追溯平台架构",
+      "kind": "architecture",
+      "nodes": [
+        {"id": "mesTerminal", "label": "车间终端", "kind": "module", "groupId": "site", "items": ["工单接收", "工序报工"]},
+        {"id": "inspectionDevice", "label": "检测设备", "kind": "module", "groupId": "site", "items": ["尺寸检测", "外观检测", "数据上传"]},
+        {"id": "lineConsole", "label": "产线看板", "kind": "module", "groupId": "site", "items": ["节拍状态", "异常提示"]},
+        {"id": "qualityPlan", "label": "质量计划", "kind": "module", "groupId": "quality", "items": ["检验标准", "抽样规则", "工序控制点"]},
+        {"id": "inspectionService", "label": "检验管理", "kind": "module", "groupId": "quality", "items": ["检验任务", "结果判定", "复验记录"]},
+        {"id": "defectService", "label": "缺陷管理", "kind": "module", "groupId": "quality", "items": ["缺陷分类", "处置闭环", "让步审批"]},
+        {"id": "batchRelease", "label": "批次放行", "kind": "module", "groupId": "quality", "items": ["放行判定", "质量证明"]},
+        {"id": "batchTrace", "label": "批次追溯", "kind": "module", "groupId": "trace", "items": ["批次谱系", "物料谱系", "流向查询"]},
+        {"id": "processTrace", "label": "工序追溯", "kind": "module", "groupId": "trace", "items": ["工艺参数", "操作人员", "设备绑定"]},
+        {"id": "recallService", "label": "召回分析", "kind": "module", "groupId": "trace", "items": ["影响范围", "召回清单", "客户通知"]},
+        {"id": "qualityAnalysis", "label": "质量分析", "kind": "module", "groupId": "trace", "items": ["缺陷趋势", "工序能力", "供应商对比"]},
+        {"id": "deviceAccess", "label": "设备接入", "kind": "module", "groupId": "industrial", "items": ["协议适配", "采集网关", "边缘缓存"]},
+        {"id": "masterData", "label": "主数据服务", "kind": "module", "groupId": "industrial", "items": ["物料主档", "工艺路线", "设备台账"]},
+        {"id": "eventBus", "label": "工业事件总线", "kind": "module", "groupId": "industrial", "items": ["报工事件", "检测事件", "异常事件"]},
+        {"id": "alarmCenter", "label": "告警中心", "kind": "module", "groupId": "industrial", "items": ["阈值告警", "升级通知"]},
+        {"id": "productionStore", "label": "生产数据库", "kind": "module", "groupId": "data", "items": ["工单数据", "报工数据"]},
+        {"id": "qualityStore", "label": "质量数据库", "kind": "module", "groupId": "data", "items": ["检验数据", "缺陷数据"]},
+        {"id": "traceStore", "label": "追溯数据仓", "kind": "module", "groupId": "data", "items": ["批次关系", "工序履历"], "badge": "主题仓"},
+        {"id": "analysisStore", "label": "分析数据集", "kind": "module", "groupId": "data", "items": ["质量指标", "统计宽表"]},
+        {"id": "qualityStandard", "label": "标准治理", "kind": "module", "groupId": "qualityGovernance", "items": ["标准版本", "变更评审"]},
+        {"id": "qualityAudit", "label": "质量审计", "kind": "module", "groupId": "qualityGovernance", "items": ["过程审计", "证据留存"]},
+        {"id": "improvement", "label": "持续改进", "kind": "module", "groupId": "qualityGovernance", "items": ["纠正措施", "效果复核"]}
+      ],
+      "edges": [
+        {"id": "e_terminal_quality", "source": "mesTerminal", "target": "inspectionService", "label": "检验请求"},
+        {"id": "e_device_access", "source": "inspectionDevice", "target": "deviceAccess", "label": "检测数据"},
+        {"id": "e_plan_inspect", "source": "qualityPlan", "target": "inspectionService", "label": "检验依据"},
+        {"id": "e_inspect_batch", "source": "inspectionService", "target": "batchTrace", "label": "检验记录"},
+        {"id": "e_defect_alarm", "source": "defectService", "target": "alarmCenter", "label": "异常告警"},
+        {"id": "e_batch_store", "source": "batchTrace", "target": "traceStore"},
+        {"id": "e_process_store", "source": "processTrace", "target": "productionStore"},
+        {"id": "e_quality_analysis", "source": "qualityAnalysis", "target": "analysisStore"}
+      ],
+      "lanes": [],
+      "phases": [],
+      "groups": [
+        {"id": "site", "label": "生产现场层"},
+        {"id": "quality", "label": "质量业务层"},
+        {"id": "trace", "label": "追溯服务层"},
+        {"id": "industrial", "label": "工业支撑层"},
+        {"id": "data", "label": "数据资产层"},
+        {"id": "qualityGovernance", "label": "质量治理", "kind": "governance"}
+      ]
+    },
+    "change": "补充供应商来料质量模块，承担来料检验和供应商评级。",
+    "operations": [
+      {"op": "add_node", "node": {"id": "supplierQuality", "label": "来料质量", "kind": "module", "groupId": "quality", "items": ["来料检验", "供应商评级"]}}
+    ]
+  },
+  {
+    "prompt": "画开放银行服务平台架构，展示渠道生态、开放业务、银行核心服务、风险合规与数据支撑，突出 API 产品、账户、支付和风控协同。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-architecture-4",
+      "title": "开放银行服务平台架构",
+      "kind": "architecture",
+      "nodes": [
+        {"id": "partnerPortal", "label": "合作伙伴门户", "kind": "module", "groupId": "ecosystem", "items": ["入驻申请", "接口订阅", "文档查询"]},
+        {"id": "openApi", "label": "OpenAPI 服务", "kind": "module", "groupId": "ecosystem", "items": ["账户接口", "支付接口", "鉴权签名"]},
+        {"id": "enterpriseEmbed", "label": "企业嵌入端", "kind": "module", "groupId": "ecosystem", "items": ["薪资代发", "费用管理", "供应链金融"]},
+        {"id": "apiProduct", "label": "API 产品管理", "kind": "module", "groupId": "openBusiness", "items": ["产品目录", "订阅审批", "配额管理"]},
+        {"id": "consentCenter", "label": "授权中心", "kind": "module", "groupId": "openBusiness", "items": ["客户授权", "授权撤销", "授权审计"]},
+        {"id": "accountOpen", "label": "账户开放服务", "kind": "module", "groupId": "openBusiness", "items": ["账户查询", "余额服务", "流水服务"]},
+        {"id": "paymentOpen", "label": "支付开放服务", "kind": "module", "groupId": "openBusiness", "items": ["支付下单", "退款服务", "状态通知"]},
+        {"id": "accountCore", "label": "账户核心", "kind": "module", "groupId": "coreBanking", "items": ["账户主档", "余额记账", "客户信息"]},
+        {"id": "paymentCore", "label": "支付核心", "kind": "module", "groupId": "coreBanking", "items": ["支付路由", "清算指令", "账务处理"]},
+        {"id": "customerCore", "label": "客户中心", "kind": "module", "groupId": "coreBanking", "items": ["客户视图", "关系维护"]},
+        {"id": "productFactory", "label": "产品工厂", "kind": "module", "groupId": "coreBanking", "items": ["利率配置", "费用规则"]},
+        {"id": "riskEngine", "label": "实时风控", "kind": "module", "groupId": "risk", "items": ["交易评分", "规则决策", "名单拦截"]},
+        {"id": "complianceService", "label": "合规审查", "kind": "module", "groupId": "risk", "items": ["反洗钱", "制裁名单", "可疑报告"]},
+        {"id": "auditTrail", "label": "审计留痕", "kind": "module", "groupId": "risk", "items": ["操作日志", "接口取证"]},
+        {"id": "securityService", "label": "安全服务", "kind": "module", "groupId": "risk", "items": ["密钥管理", "证书轮换", "加密服务"]},
+        {"id": "customerData", "label": "客户数据", "kind": "module", "groupId": "data", "items": ["客户主档", "授权记录"]},
+        {"id": "transactionData", "label": "交易数据", "kind": "module", "groupId": "data", "items": ["支付流水", "清算结果"]},
+        {"id": "riskData", "label": "风险数据", "kind": "module", "groupId": "data", "items": ["规则命中", "风险案例"]},
+        {"id": "regulatoryData", "label": "监管数据", "kind": "module", "groupId": "data", "items": ["报送口径", "报文归档"]}
+      ],
+      "edges": [
+        {"id": "e_portal_product", "source": "partnerPortal", "target": "apiProduct", "label": "订阅申请"},
+        {"id": "e_openapi_account", "source": "openApi", "target": "accountOpen", "label": "账户调用"},
+        {"id": "e_openapi_payment", "source": "openApi", "target": "paymentOpen", "label": "支付调用"},
+        {"id": "e_account_core", "source": "accountOpen", "target": "accountCore", "label": "账户读写"},
+        {"id": "e_payment_core", "source": "paymentOpen", "target": "paymentCore", "label": "支付指令"},
+        {"id": "e_payment_risk", "source": "paymentOpen", "target": "riskEngine", "label": "风险校验"},
+        {"id": "e_api_audit", "source": "openApi", "target": "auditTrail"},
+        {"id": "e_risk_data", "source": "riskEngine", "target": "riskData"},
+        {"id": "e_compliance_data", "source": "complianceService", "target": "regulatoryData"}
+      ],
+      "lanes": [],
+      "phases": [],
+      "groups": [
+        {"id": "ecosystem", "label": "渠道生态层"},
+        {"id": "openBusiness", "label": "开放业务层"},
+        {"id": "coreBanking", "label": "银行服务层"},
+        {"id": "risk", "label": "风险合规层"},
+        {"id": "data", "label": "数据支撑层"}
+      ]
+    },
+    "change": "补充交易限额模块，承担合作方限额配置和交易限额校验。",
+    "operations": [
+      {"op": "add_node", "node": {"id": "limitService", "label": "交易限额", "kind": "module", "groupId": "risk", "items": ["限额配置", "限额校验"]}}
+    ]
+  },
+  {
+    "prompt": "画在线教育学习平台总体架构，包含学习入口、课程业务、学习服务、平台支撑和内容数据，体现课程、学习路径、作业测评与学情分析协同。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-architecture-5",
+      "title": "在线教育学习平台总体架构",
+      "kind": "architecture",
+      "nodes": [
+        {"id": "learnerApp", "label": "学员端", "kind": "module", "groupId": "access", "items": ["课程浏览", "学习播放", "作业提交"]},
+        {"id": "teacherWorkbench", "label": "教师工作台", "kind": "module", "groupId": "access", "items": ["课程管理", "作业批改", "答疑互动"]},
+        {"id": "operationConsole", "label": "运营后台", "kind": "module", "groupId": "access", "items": ["活动配置", "学习报表", "用户运营"]},
+        {"id": "courseCenter", "label": "课程中心", "kind": "module", "groupId": "course", "items": ["课程目录", "课程上下架", "课程版本"]},
+        {"id": "classService", "label": "班级服务", "kind": "module", "groupId": "course", "items": ["开班排课", "学员分组", "学习进度"]},
+        {"id": "enrollmentService", "label": "报名服务", "kind": "module", "groupId": "course", "items": ["课程报名", "订单权益", "退费处理"]},
+        {"id": "certificateService", "label": "证书服务", "kind": "module", "groupId": "course", "items": ["结业规则", "证书签发", "证书验证"]},
+        {"id": "learningPath", "label": "学习路径", "kind": "module", "groupId": "learning", "items": ["路径编排", "先修关系", "推荐调整"]},
+        {"id": "homeworkService", "label": "作业测评", "kind": "module", "groupId": "learning", "items": ["作业布置", "自动判分", "错题记录"]},
+        {"id": "liveService", "label": "直播互动", "kind": "module", "groupId": "learning", "items": ["直播课堂", "连麦答疑", "回放生成"]},
+        {"id": "learningAnalysis", "label": "学情分析", "kind": "module", "groupId": "learning", "items": ["掌握度评估", "学习预警", "学习画像"]},
+        {"id": "mediaService", "label": "媒体服务", "kind": "module", "groupId": "support", "items": ["转码切片", "播放鉴权", "版权保护"]},
+        {"id": "interactionCenter", "label": "互动中心", "kind": "module", "groupId": "support", "items": ["评论问答", "学习小组", "消息提醒"]},
+        {"id": "aiAssistant", "label": "学习助手", "kind": "module", "groupId": "support", "items": ["答疑推荐", "错题讲解", "学习计划"], "badge": "AI"},
+        {"id": "courseRepository", "label": "课程内容库", "kind": "module", "groupId": "content", "items": ["视频课件", "文档资料", "题库资源"]},
+        {"id": "learningRepository", "label": "学习记录库", "kind": "module", "groupId": "content", "items": ["学习行为", "作业成绩", "证书记录"]},
+        {"id": "knowledgeBase", "label": "知识库", "kind": "module", "groupId": "content", "items": ["知识点", "能力模型", "题目标签"]},
+        {"id": "analyticsStore", "label": "分析数据仓", "kind": "module", "groupId": "content", "items": ["学情指标", "运营指标"], "badge": "分析"}
+      ],
+      "edges": [
+        {"id": "e_learn_course", "source": "learnerApp", "target": "courseCenter", "label": "课程请求"},
+        {"id": "e_teacher_homework", "source": "teacherWorkbench", "target": "homeworkService", "label": "批改数据"},
+        {"id": "e_enroll_class", "source": "enrollmentService", "target": "classService", "label": "报名信息"},
+        {"id": "e_class_path", "source": "classService", "target": "learningPath", "label": "班级编排"},
+        {"id": "e_live_media", "source": "liveService", "target": "mediaService", "label": "直播回放"},
+        {"id": "e_ai_knowledge", "source": "aiAssistant", "target": "knowledgeBase", "label": "知识检索"},
+        {"id": "e_homework_knowledge", "source": "homeworkService", "target": "knowledgeBase"},
+        {"id": "e_analysis_store", "source": "learningAnalysis", "target": "analyticsStore"},
+        {"id": "e_course_repo", "source": "courseCenter", "target": "courseRepository"}
+      ],
+      "lanes": [],
+      "phases": [],
+      "groups": [
+        {"id": "access", "label": "学习入口层"},
+        {"id": "course", "label": "课程业务层"},
+        {"id": "learning", "label": "学习服务层"},
+        {"id": "support", "label": "平台支撑层"},
+        {"id": "content", "label": "内容数据层"}
+      ]
+    },
+    "change": "补充学习成就激励模块，承担积分规则、徽章发放和排行榜。",
+    "operations": [
+      {"op": "add_node", "node": {"id": "achievementService", "label": "成就激励", "kind": "module", "groupId": "learning", "items": ["积分规则", "徽章发放", "排行榜"]}}
+    ]
+  },
+  {
+    "prompt": "画一个 B2B 订单 SaaS 的技术架构，前端 Vue 经 Nginx 进入 Spring Boot 服务，使用 MySQL、Redis、MinIO 和 RabbitMQ，包含 Kubernetes 部署与 Prometheus 监控。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-technical-1",
+      "title": "B2B 订单 SaaS 技术架构",
+      "kind": "technical",
+      "nodes": [
+        {"id": "portal", "label": "Vue 管理端", "kind": "module", "technology": "vue", "groupId": "frontend"},
+        {"id": "nginx", "label": "Nginx", "kind": "module", "technology": "nginx", "groupId": "gateway"},
+        {"id": "api", "label": "Spring Boot API", "kind": "module", "technology": "springboot", "groupId": "services", "items": ["订单接口", "权限认证"]},
+        {"id": "worker", "label": "Spring Boot Worker", "kind": "module", "technology": "springboot", "groupId": "services", "items": ["异步任务", "报表生成"]},
+        {"id": "mysql", "label": "MySQL", "kind": "module", "technology": "mysql", "groupId": "storage"},
+        {"id": "redis", "label": "Redis", "kind": "module", "technology": "redis", "groupId": "storage"},
+        {"id": "minio", "label": "MinIO", "kind": "module", "technology": "minio", "groupId": "storage"},
+        {"id": "rabbit", "label": "RabbitMQ", "kind": "module", "technology": "rabbitmq", "groupId": "messaging"},
+        {"id": "kubernetes", "label": "Kubernetes", "kind": "module", "technology": "kubernetes", "groupId": "operations"},
+        {"id": "prometheus", "label": "Prometheus", "kind": "module", "technology": "prometheus", "groupId": "observability"}
+      ],
+      "edges": [
+        {"id": "e_portal_nginx", "source": "portal", "target": "nginx", "label": "HTTPS"},
+        {"id": "e_nginx_api", "source": "nginx", "target": "api", "label": "反向代理"},
+        {"id": "e_api_mysql", "source": "api", "target": "mysql", "label": "订单数据"},
+        {"id": "e_api_redis", "source": "api", "target": "redis", "label": "订单缓存"},
+        {"id": "e_api_minio", "source": "api", "target": "minio", "label": "订单文件"},
+        {"id": "e_api_rabbit", "source": "api", "target": "rabbit", "label": "订单事件"},
+        {"id": "e_rabbit_worker", "source": "rabbit", "target": "worker", "label": "订单消息"},
+        {"id": "e_worker_mysql", "source": "worker", "target": "mysql", "label": "报表结果"},
+        {"id": "e_kube_api", "source": "kubernetes", "target": "api", "label": "部署"},
+        {"id": "e_prom_api", "source": "prometheus", "target": "api", "label": "指标采集"}
+      ],
+      "lanes": [],
+      "phases": [],
+      "groups": [
+        {"id": "frontend", "label": "前端应用"},
+        {"id": "gateway", "label": "接入层"},
+        {"id": "services", "label": "应用服务"},
+        {"id": "storage", "label": "数据存储"},
+        {"id": "messaging", "label": "消息队列"},
+        {"id": "operations", "label": "部署运维"},
+        {"id": "observability", "label": "监控观测"}
+      ]
+    },
+    "change": "补充订单搜索能力，API 服务将订单索引写入 Elasticsearch 并用于查询。",
+    "operations": [
+      {"op": "add_node", "node": {"id": "search", "label": "Elasticsearch", "kind": "module", "technology": "elasticsearch", "groupId": "storage"}},
+      {"op": "add_edge", "edge": {"id": "e_api_search", "source": "api", "target": "search", "label": "订单索引读写"}}
+    ]
+  },
+  {
+    "prompt": "画内容社区平台技术架构，React 前端通过 Nginx 访问 Node.js 服务，业务数据在 PostgreSQL，热数据用 Redis，搜索用 Elasticsearch，内容文件在 MinIO，审核事件走 Kafka，Docker 与 Kubernetes 交付。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-technical-2",
+      "title": "内容社区平台技术架构",
+      "kind": "technical",
+      "nodes": [
+        {"id": "web", "label": "React 社区端", "kind": "module", "technology": "react", "groupId": "frontend"},
+        {"id": "nginx", "label": "Nginx", "kind": "module", "technology": "nginx", "groupId": "gateway"},
+        {"id": "api", "label": "Node.js API", "kind": "module", "technology": "nodejs", "groupId": "services", "items": ["内容接口", "用户接口"]},
+        {"id": "moderation", "label": "Node.js 审核", "kind": "module", "technology": "nodejs", "groupId": "services", "items": ["审核消费", "结果回写"]},
+        {"id": "postgresql", "label": "PostgreSQL", "kind": "module", "technology": "postgresql", "groupId": "storage"},
+        {"id": "redis", "label": "Redis", "kind": "module", "technology": "redis", "groupId": "storage"},
+        {"id": "elasticsearch", "label": "Elasticsearch", "kind": "module", "technology": "elasticsearch", "groupId": "storage"},
+        {"id": "minio", "label": "MinIO", "kind": "module", "technology": "minio", "groupId": "storage"},
+        {"id": "kafka", "label": "Kafka", "kind": "module", "technology": "kafka", "groupId": "messaging"},
+        {"id": "docker", "label": "Docker", "kind": "module", "technology": "docker", "groupId": "operations"},
+        {"id": "kubernetes", "label": "Kubernetes", "kind": "module", "technology": "kubernetes", "groupId": "operations"}
+      ],
+      "edges": [
+        {"id": "e_web_nginx", "source": "web", "target": "nginx", "label": "HTTPS"},
+        {"id": "e_nginx_api", "source": "nginx", "target": "api", "label": "API"},
+        {"id": "e_api_postgres", "source": "api", "target": "postgresql", "label": "内容数据"},
+        {"id": "e_api_redis", "source": "api", "target": "redis", "label": "热数据"},
+        {"id": "e_api_search", "source": "api", "target": "elasticsearch", "label": "搜索索引"},
+        {"id": "e_api_minio", "source": "api", "target": "minio", "label": "媒体文件"},
+        {"id": "e_api_kafka", "source": "api", "target": "kafka", "label": "审核事件"},
+        {"id": "e_kafka_moderation", "source": "kafka", "target": "moderation", "label": "审核消息"},
+        {"id": "e_moderation_postgres", "source": "moderation", "target": "postgresql", "label": "审核结果"},
+        {"id": "e_docker_kube", "source": "docker", "target": "kubernetes", "label": "镜像交付"},
+        {"id": "e_kube_api", "source": "kubernetes", "target": "api", "label": "部署服务"}
+      ],
+      "lanes": [],
+      "phases": [],
+      "groups": [
+        {"id": "frontend", "label": "前端应用"},
+        {"id": "gateway", "label": "接入层"},
+        {"id": "services", "label": "应用服务"},
+        {"id": "storage", "label": "数据存储"},
+        {"id": "messaging", "label": "消息队列"},
+        {"id": "operations", "label": "部署运维"}
+      ]
+    },
+    "change": "增加 RabbitMQ 用于站内通知，API 发布通知事件，独立通知服务消费后写回用户通知。",
+    "operations": [
+      {"op": "add_node", "node": {"id": "rabbitmq", "label": "RabbitMQ", "kind": "module", "technology": "rabbitmq", "groupId": "messaging"}},
+      {"op": "add_node", "node": {"id": "notify", "label": "Node.js 通知", "kind": "module", "technology": "nodejs", "groupId": "services", "items": ["通知消费", "通知写入"]}},
+      {"op": "add_edge", "edge": {"id": "e_api_rabbitmq", "source": "api", "target": "rabbitmq", "label": "通知事件"}},
+      {"op": "add_edge", "edge": {"id": "e_rabbitmq_notify", "source": "rabbitmq", "target": "notify", "label": "通知消息"}},
+      {"op": "add_edge", "edge": {"id": "e_notify_postgres", "source": "notify", "target": "postgresql", "label": "用户通知"}}
+    ]
+  },
+  {
+    "prompt": "画物联网设备遥测平台技术架构，设备数据经 EMQX 进入 Spring Boot 服务，遥测写入 PostgreSQL 和 Redis，文件存 MinIO，告警事件走 Kafka，Vue 驾驶舱经 Nginx 访问，Kubernetes 部署，Prometheus 监控。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-technical-3",
+      "title": "物联网遥测平台技术架构",
+      "kind": "technical",
+      "nodes": [
+        {"id": "dashboard", "label": "Vue 驾驶舱", "kind": "module", "technology": "vue", "groupId": "clients"},
+        {"id": "nginx", "label": "Nginx", "kind": "module", "technology": "nginx", "groupId": "access"},
+        {"id": "emqx", "label": "EMQX", "kind": "module", "technology": "emqx", "groupId": "access"},
+        {"id": "telemetry", "label": "Spring Boot 遥测", "kind": "module", "technology": "springboot", "groupId": "services", "items": ["遥测接入", "设备命令"]},
+        {"id": "alarm", "label": "Spring Boot 告警", "kind": "module", "technology": "springboot", "groupId": "services", "items": ["告警规则", "通知派发"]},
+        {"id": "postgresql", "label": "PostgreSQL", "kind": "module", "technology": "postgresql", "groupId": "storage"},
+        {"id": "redis", "label": "Redis", "kind": "module", "technology": "redis", "groupId": "storage"},
+        {"id": "minio", "label": "MinIO", "kind": "module", "technology": "minio", "groupId": "storage"},
+        {"id": "kafka", "label": "Kafka", "kind": "module", "technology": "kafka", "groupId": "messaging"},
+        {"id": "kubernetes", "label": "Kubernetes", "kind": "module", "technology": "kubernetes", "groupId": "operations"},
+        {"id": "prometheus", "label": "Prometheus", "kind": "module", "technology": "prometheus", "groupId": "observability"}
+      ],
+      "edges": [
+        {"id": "e_dashboard_nginx", "source": "dashboard", "target": "nginx", "label": "HTTPS"},
+        {"id": "e_nginx_telemetry", "source": "nginx", "target": "telemetry", "label": "API"},
+        {"id": "e_emqx_telemetry", "source": "emqx", "target": "telemetry", "label": "遥测上行"},
+        {"id": "e_telemetry_postgres", "source": "telemetry", "target": "postgresql", "label": "遥测数据"},
+        {"id": "e_telemetry_redis", "source": "telemetry", "target": "redis", "label": "最新状态"},
+        {"id": "e_telemetry_minio", "source": "telemetry", "target": "minio", "label": "附件文件"},
+        {"id": "e_telemetry_kafka", "source": "telemetry", "target": "kafka", "label": "告警事件"},
+        {"id": "e_kafka_alarm", "source": "kafka", "target": "alarm", "label": "告警消息"},
+        {"id": "e_alarm_postgres", "source": "alarm", "target": "postgresql", "label": "告警记录"},
+        {"id": "e_kube_telemetry", "source": "kubernetes", "target": "telemetry", "label": "部署"},
+        {"id": "e_prom_telemetry", "source": "prometheus", "target": "telemetry", "label": "指标采集"}
+      ],
+      "lanes": [],
+      "phases": [],
+      "groups": [
+        {"id": "clients", "label": "展示前端"},
+        {"id": "access", "label": "接入层"},
+        {"id": "services", "label": "应用服务"},
+        {"id": "storage", "label": "数据存储"},
+        {"id": "messaging", "label": "消息队列"},
+        {"id": "operations", "label": "部署运维"},
+        {"id": "observability", "label": "监控观测"}
+      ]
+    },
+    "change": "补充 Elasticsearch 检索设备履历，遥测服务同步履历索引，驾驶舱仍通过 API 查询。",
+    "operations": [
+      {"op": "add_node", "node": {"id": "elasticsearch", "label": "Elasticsearch", "kind": "module", "technology": "elasticsearch", "groupId": "storage"}},
+      {"op": "add_edge", "edge": {"id": "e_telemetry_search", "source": "telemetry", "target": "elasticsearch", "label": "履历索引"}}
+    ]
+  },
+  {
+    "prompt": "画企业数据报表平台技术架构，Vue 报表端经 Nginx 访问 FastAPI 服务，业务数据来自 MySQL，报表结果存 PostgreSQL，缓存用 Redis，汇总任务走 RabbitMQ，附件存 MinIO，Docker 与 Kubernetes 交付。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-technical-4",
+      "title": "企业数据报表平台技术架构",
+      "kind": "technical",
+      "nodes": [
+        {"id": "reportWeb", "label": "Vue 报表端", "kind": "module", "technology": "vue", "groupId": "frontend"},
+        {"id": "nginx", "label": "Nginx", "kind": "module", "technology": "nginx", "groupId": "gateway"},
+        {"id": "api", "label": "FastAPI 服务", "kind": "module", "technology": "python", "groupId": "services", "items": ["报表接口", "权限校验"]},
+        {"id": "worker", "label": "Python 汇总", "kind": "module", "technology": "python", "groupId": "services", "items": ["汇总任务", "结果落库"]},
+        {"id": "mysql", "label": "MySQL", "kind": "module", "technology": "mysql", "groupId": "storage"},
+        {"id": "postgresql", "label": "PostgreSQL", "kind": "module", "technology": "postgresql", "groupId": "storage"},
+        {"id": "redis", "label": "Redis", "kind": "module", "technology": "redis", "groupId": "storage"},
+        {"id": "minio", "label": "MinIO", "kind": "module", "technology": "minio", "groupId": "storage"},
+        {"id": "rabbitmq", "label": "RabbitMQ", "kind": "module", "technology": "rabbitmq", "groupId": "messaging"},
+        {"id": "docker", "label": "Docker", "kind": "module", "technology": "docker", "groupId": "operations"},
+        {"id": "kubernetes", "label": "Kubernetes", "kind": "module", "technology": "kubernetes", "groupId": "operations"}
+      ],
+      "edges": [
+        {"id": "e_web_nginx", "source": "reportWeb", "target": "nginx", "label": "HTTPS"},
+        {"id": "e_nginx_api", "source": "nginx", "target": "api", "label": "API"},
+        {"id": "e_api_mysql", "source": "api", "target": "mysql", "label": "业务数据"},
+        {"id": "e_api_postgres", "source": "api", "target": "postgresql", "label": "报表结果"},
+        {"id": "e_api_redis", "source": "api", "target": "redis", "label": "查询缓存"},
+        {"id": "e_api_minio", "source": "api", "target": "minio", "label": "报表文件"},
+        {"id": "e_api_rabbit", "source": "api", "target": "rabbitmq", "label": "汇总任务"},
+        {"id": "e_rabbit_worker", "source": "rabbitmq", "target": "worker", "label": "汇总消息"},
+        {"id": "e_worker_postgres", "source": "worker", "target": "postgresql", "label": "汇总结果"},
+        {"id": "e_docker_kube", "source": "docker", "target": "kubernetes", "label": "镜像交付"},
+        {"id": "e_kube_api", "source": "kubernetes", "target": "api", "label": "部署服务"}
+      ],
+      "lanes": [],
+      "phases": [],
+      "groups": [
+        {"id": "frontend", "label": "前端应用"},
+        {"id": "gateway", "label": "接入层"},
+        {"id": "services", "label": "应用服务"},
+        {"id": "storage", "label": "数据存储"},
+        {"id": "messaging", "label": "消息队列"},
+        {"id": "operations", "label": "部署运维"}
+      ]
+    },
+    "change": "报表文件读写应由独立文件服务承担；新增文件服务接管 MinIO，API 只调用文件服务。",
+    "operations": [
+      {"op": "add_node", "node": {"id": "fileService", "label": "FastAPI 文件", "kind": "module", "technology": "python", "groupId": "services", "items": ["文件上传", "附件下载"]}},
+      {"op": "update_edge", "id": "e_api_minio", "changes": {"target": "fileService", "label": "文件调用"}},
+      {"op": "add_edge", "edge": {"id": "e_file_minio", "source": "fileService", "target": "minio", "label": "文件读写"}}
+    ]
+  },
+  {
+    "prompt": "画 AI 客服知识库平台技术架构，Vue 客服工作台经 Nginx 访问 Spring Boot 服务，会话存 PostgreSQL，热点上下文用 Redis，知识检索用 Elasticsearch 和 Qdrant，索引任务走 Kafka，Kubernetes 部署并接入 Prometheus 监控。",
+    "content": {
+      "schemaVersion": 1,
+      "id": "eval-technical-5",
+      "title": "AI 客服知识库技术架构",
+      "kind": "technical",
+      "nodes": [
+        {"id": "workbench", "label": "Vue 工作台", "kind": "module", "technology": "vue", "groupId": "frontend"},
+        {"id": "nginx", "label": "Nginx", "kind": "module", "technology": "nginx", "groupId": "gateway"},
+        {"id": "api", "label": "Spring Boot API", "kind": "module", "technology": "springboot", "groupId": "services", "items": ["会话接口", "知识编排"]},
+        {"id": "indexer", "label": "Spring Boot 索引", "kind": "module", "technology": "springboot", "groupId": "services", "items": ["文档解析", "索引写入"]},
+        {"id": "postgresql", "label": "PostgreSQL", "kind": "module", "technology": "postgresql", "groupId": "storage"},
+        {"id": "redis", "label": "Redis", "kind": "module", "technology": "redis", "groupId": "storage"},
+        {"id": "elasticsearch", "label": "Elasticsearch", "kind": "module", "technology": "elasticsearch", "groupId": "storage"},
+        {"id": "qdrant", "label": "Qdrant", "kind": "module", "technology": "qdrant", "groupId": "storage"},
+        {"id": "kafka", "label": "Kafka", "kind": "module", "technology": "kafka", "groupId": "messaging"},
+        {"id": "kubernetes", "label": "Kubernetes", "kind": "module", "technology": "kubernetes", "groupId": "operations"},
+        {"id": "prometheus", "label": "Prometheus", "kind": "module", "technology": "prometheus", "groupId": "observability"}
+      ],
+      "edges": [
+        {"id": "e_workbench_nginx", "source": "workbench", "target": "nginx", "label": "HTTPS"},
+        {"id": "e_nginx_api", "source": "nginx", "target": "api", "label": "API"},
+        {"id": "e_api_postgres", "source": "api", "target": "postgresql", "label": "会话数据"},
+        {"id": "e_api_redis", "source": "api", "target": "redis", "label": "上下文缓存"},
+        {"id": "e_api_search", "source": "api", "target": "elasticsearch", "label": "知识检索"},
+        {"id": "e_api_qdrant", "source": "api", "target": "qdrant", "label": "向量检索"},
+        {"id": "e_api_kafka", "source": "api", "target": "kafka", "label": "索引任务"},
+        {"id": "e_kafka_indexer", "source": "kafka", "target": "indexer", "label": "索引消息"},
+        {"id": "e_indexer_search", "source": "indexer", "target": "elasticsearch", "label": "索引写入"},
+        {"id": "e_indexer_qdrant", "source": "indexer", "target": "qdrant", "label": "向量写入"},
+        {"id": "e_kube_api", "source": "kubernetes", "target": "api", "label": "部署"},
+        {"id": "e_prom_api", "source": "prometheus", "target": "api", "label": "指标采集"}
+      ],
+      "lanes": [],
+      "phases": [],
+      "groups": [
+        {"id": "frontend", "label": "前端应用"},
+        {"id": "gateway", "label": "接入层"},
+        {"id": "services", "label": "应用服务"},
+        {"id": "storage", "label": "数据存储"},
+        {"id": "messaging", "label": "消息队列"},
+        {"id": "operations", "label": "部署运维"},
+        {"id": "observability", "label": "监控观测"}
+      ]
+    },
+    "change": "补充知识附件对象存储，API 将附件写入 MinIO，索引服务可读取附件内容。",
+    "operations": [
+      {"op": "add_node", "node": {"id": "minio", "label": "MinIO", "kind": "module", "technology": "minio", "groupId": "storage"}},
+      {"op": "add_edge", "edge": {"id": "e_api_minio", "source": "api", "target": "minio", "label": "附件写入"}},
+      {"op": "add_edge", "edge": {"id": "e_indexer_minio", "source": "indexer", "target": "minio", "label": "附件读取"}}
+    ]
+  }
+]

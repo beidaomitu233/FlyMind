@@ -16,5 +16,5 @@ export function snapshotNativeContentFields(drafts:Pick<NativeTextDrafts,'read'>
     return {key,value:drafts.read(key,Array.isArray(value)?value.join('\n'):String(value??''))}
   }
   return operations.flatMap(op=>op.op==='set_title'?[field('title',op.title)]:op.op==='update_node'?Object.entries(op.changes)
-    .filter(([name])=>['label','items','badge','description'].includes(name)).map(([name,value])=>field(name,value,op.id)):[])
+    .filter(([name])=>['label','items','badge','description','technology'].includes(name)).map(([name,value])=>field(name,value,op.id)):[])
 }

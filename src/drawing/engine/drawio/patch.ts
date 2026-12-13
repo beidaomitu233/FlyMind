@@ -11,6 +11,7 @@ import {attr,cellText,children,element,fail,parseNative,serialize,setCellText,ty
 import {ancestorIntersection,appendObject,assertNativeLocks,baseState,bindingId,box,businessType,mainEntries,mainEntry,removeEntry,setBox,setStyle,styleValue,unlocked} from './state'
 import {dimensions,FONT,fontStyle,nodeMetadata,styleShape,textUnits} from './template'
 import {writeControlledNode,needsControlledNode} from './controlled'
+import {rebalanceGeneratedTechnical} from './default-architecture'
 
 const ids=(list:Array<{id:string}>)=>JSON.stringify(list.map(x=>x.id))
 const directChildren=(n:NativeDocument,id:string)=>[...n.cells.values()].filter(e=>attr(e.cell,'parent')===id)
@@ -26,12 +27,24 @@ function contentIndices(n:NativeDocument,next:DiagramContent){
 }
 function neededHeight(entry:NativeCell,label:string){const b=box(entry),font=Number(styleValue(entry,'fontSize')??16),style=attr(entry.cell,'style')??'',diamond=style.includes('rhombus'),ellipse=style.split(';').includes('ellipse'),available=Math.max(font,(diamond?b.width*.5:ellipse?b.width*.72:b.width)-32),lines=label.split('\n').reduce((n,line)=>n+Math.max(1,Math.ceil(textUnits(line)*font/available)),0);return Math.ceil(lines*font*1.5)*(diamond?2:ellipse?1.5:1)+32}
 
-/** Local mutation of the saved native document. Never recompiles the full graph. */
+/** Prefer local mutation of the saved native document; guarded generated
+ * architecture/technical fallbacks are the only whole-graph exceptions. */
 export async function patchDrawio(input:DrawingProjectV3,rawOperations:DiagramOperation[]):Promise<DrawioEngineDocument>{
  if(!Array.isArray(rawOperations)||!rawOperations.length||rawOperations.length>500)fail('INVALID_OPERATIONS','需要 1–500 个内容操作')
  const operations=structuredClone(rawOperations),{base,content,native}=await baseState(input),original=parseNative(base.rendering.engine.xml)
  if(operations.some(o=>!o||!['add_node','update_node','remove_node','add_edge','update_edge','remove_edge','add_container','update_container','remove_container','reorder_container','set_title'].includes(o.op)))fail('UNSUPPORTED_PATCH','内容修改不接受渲染操作')
- if(content.kind!=='swimlane'||base.rendering.preferences.orientation==='horizontal'){const next=extractContent(applyContentOperations(composeDocument(content),operations));validateContent(next);return patchGeneric(base,content,next,native,original)}
+ if(content.kind!=='swimlane'||base.rendering.preferences.orientation==='horizontal'){
+  const next=extractContent(applyContentOperations(composeDocument(content),operations));validateContent(next)
+  try{return await patchGeneric(base,content,next,native,original)}
+  catch(error){
+   const code=error instanceof Error?error.message.split(':',1)[0]:''
+   if(content.kind==='technical'&&['LOCAL_CONTAINER_NO_SPACE','LOCAL_LAYOUT_CONFLICT'].includes(code)){
+    const rebalanced=await rebalanceGeneratedTechnical(base,content,next,original)
+    if(rebalanced)return rebalanced
+   }
+   throw error
+  }
+ }
  if(operations.some(o=>'collection' in o&&o.collection==='groups'))fail('UNSUPPORTED_PATCH','泳道额外业务分层暂不支持')
  const next=extractContent(applyContentOperations(composeDocument(content),operations));validateContent(next)
  if(next.groups.length)fail('UNSUPPORTED_PATCH','泳道额外业务分层暂不支持')
@@ -58,10 +71,31 @@ export async function patchDrawio(input:DrawingProjectV3,rawOperations:DiagramOp
  }
  const growPhase=(id:string|undefined,minHeight:number)=>{const row=phaseRows.get(id??'');if(!row)fail('UNASSIGNED_NODE','目标阶段不存在');if(minHeight>box(row).height){unlocked(native,row);setBox(row,{height:minHeight});rowsChanged=true}}
  const growLane=(id:string,minWidth:number)=>{if(minWidth>(laneWidths.get(id)??0)){unlocked(native,mainEntry(native,'lane',id));laneWidths.set(id,minWidth);columnsChanged=true}}
- const place=(entry:NativeCell,node:DiagramNode)=>{
+ const place=(entry:NativeCell,node:DiagramNode,insertionOrder=false)=>{
   if(node.kind==='note'){entry.cell.setAttribute('parent','1');placedNotes.add(node.id);const row=phaseRows.get(node.phaseId??'');const y=tableBefore.y+(row?box(row).y:headerHeight)+24;setBox(entry,{x:tableBefore.x+tableBefore.width+28,y});return}
   const parent=intersection(native,node.laneId!,node.phaseId),size=box(entry);unlocked(native,parent);growLane(node.laneId!,size.width+100)
-  const bottom=Math.max(-10,...directChildren(native,parent.id).filter(e=>e.id!==entry.id&&businessType(e)==='node'&&attr(e.object,'fmRole')==='main'&&attr(e.object,'fmKind')!=='note').map(e=>{const b=box(e);return b.y+b.height}))
+  const siblings=directChildren(native,parent.id).filter(e=>e.id!==entry.id&&businessType(e)==='node'&&attr(e.object,'fmRole')==='main'&&attr(e.object,'fmKind')!=='note')
+  if(insertionOrder){
+   const candidates=new Map<string,NativeCell>()
+   for(const edge of next.edges){
+    if(edge.source!==node.id||edge.kind==='feedback')continue
+    const target=next.nodes.find(n=>n.id===edge.target)
+    if(!target||target.kind==='note'||!content.nodes.some(n=>n.id===target.id)||(target.laneId??'')!==(node.laneId??'')||(target.phaseId??'')!==(node.phaseId??''))continue
+    const candidate=mainEntries(native).find(e=>businessType(e)==='node'&&attr(e.object,'fmId')===target.id)
+    if(candidate&&attr(candidate.cell,'parent')===parent.id&&siblings.includes(candidate))candidates.set(target.id,candidate)
+   }
+   const successor=[...candidates.values()].sort((a,b)=>box(a).y-box(b).y||box(a).x-box(b).x||a.id.localeCompare(b.id))[0]
+   if(successor){
+    const y=box(successor).y,delta=size.height+64,shifting=siblings.filter(e=>box(e).y>=y)
+    for(const sibling of shifting)unlocked(native,sibling)
+    entry.cell.setAttribute('parent',parent.id);setBox(entry,{x:Math.round((laneWidths.get(node.laneId!)!-size.width)/2),y})
+    for(const sibling of shifting)setBox(sibling,{y:box(sibling).y+delta})
+    const bottom=Math.max(y+size.height,...siblings.map(e=>box(e).y+box(e).height))
+    growPhase(node.phaseId,bottom+54)
+    return
+   }
+  }
+  const bottom=Math.max(-10,...siblings.map(e=>{const b=box(e);return b.y+b.height}))
   const y=Math.max(54,bottom+64);entry.cell.setAttribute('parent',parent.id);setBox(entry,{x:Math.round((laneWidths.get(node.laneId!)!-size.width)/2),y});growPhase(node.phaseId,y+size.height+54)
  }
  // Remove business cells and their actual native incident edges, never other cells.
@@ -70,9 +104,10 @@ export async function patchDrawio(input:DrawingProjectV3,rawOperations:DiagramOp
   for(const e of [...native.cells.values()])if(attr(e.cell,'edge')==='1'&&(removedIds.has(attr(e.cell,'source')??'')||removedIds.has(attr(e.cell,'target')??''))){unlocked(native,e);removeEntry(native,e.id)}removeEntry(native,entry.id)
  }
  for(const old of content.edges)if(!next.edges.some(e=>e.id===old.id)){const entry=mainEntries(native).find(e=>businessType(e)==='edge'&&attr(e.object,'fmId')===old.id);if(entry){unlocked(native,entry);removeEntry(native,entry.id)}}
- // Change only affected nodes. New/moved nodes stack in their own destination.
+ // Change only affected nodes. Moved nodes stack in their destination; newly
+ // inserted nodes with a local successor occupy that successor's vertical slot.
  for(const node of next.nodes){const old=content.nodes.find(n=>n.id===node.id);let entry:NativeCell
-  if(!old){const size=dimensions(node,{preferences:base.rendering.preferences}),preset=base.rendering.preferences.nodeDefaults?.[node.kind],isNote=node.kind==='note';entry=appendObject(native,uniqueId(native,'node',node.id),node.label,{...Object.fromEntries(Object.entries(nodeMetadata(node)).map(([k,v])=>[k,v===undefined?undefined:String(v)])),fmIndex:String(indexFor(native,'node'))},{vertex:1,parent:'1',style:isNote?`text;${fontStyle(preset?.fontSize??15)}align=left;verticalAlign=top;fillColor=${preset?.fill??'none'};strokeColor=${preset?.stroke??'none'};fontColor=${preset?.textColor??node.color??colors.dark};spacing=8;`:`${styleShape(size.shape)}${fontStyle(size.font)}fillColor=${preset?.fill??node.color??(node.kind==='decision'?'#fff8e5':colors.soft)};strokeColor=${preset?.stroke??colors.brand};fontColor=${preset?.textColor??colors.dark};strokeWidth=1.5;spacing=12;arcSize=16;`},{x:0,y:0,width:isNote?(preset?.width??320):size.width,height:isNote?(preset?.height??48):size.height});place(entry,node)
+  if(!old){const size=dimensions(node,{preferences:base.rendering.preferences}),preset=base.rendering.preferences.nodeDefaults?.[node.kind],isNote=node.kind==='note';entry=appendObject(native,uniqueId(native,'node',node.id),node.label,{...Object.fromEntries(Object.entries(nodeMetadata(node)).map(([k,v])=>[k,v===undefined?undefined:String(v)])),fmIndex:String(indexFor(native,'node'))},{vertex:1,parent:'1',style:isNote?`text;${fontStyle(preset?.fontSize??15)}align=left;verticalAlign=top;fillColor=${preset?.fill??'none'};strokeColor=${preset?.stroke??'none'};fontColor=${preset?.textColor??node.color??colors.dark};spacing=8;`:`${styleShape(size.shape)}${fontStyle(size.font)}fillColor=${preset?.fill??node.color??(node.kind==='decision'?'#fff8e5':colors.soft)};strokeColor=${preset?.stroke??colors.brand};fontColor=${preset?.textColor??colors.dark};strokeWidth=1.5;spacing=12;arcSize=16;`},{x:0,y:0,width:isNote?(preset?.width??320):size.width,height:isNote?(preset?.height??48):size.height});place(entry,node,true)
   }else{entry=mainEntry(native,'node',node.id);if(JSON.stringify(old)!==JSON.stringify(node)){unlocked(native,entry);assignNodeMetadata(entry,node);if(attr(entry.object,'fmControlled')!=='1')setCellText(entry,node.label)
     if(old.kind!==node.kind){const preset=base.rendering.preferences.nodeDefaults?.[node.kind],shape=preset?.shape??(node.kind==='decision'?'diamond':['start','end'].includes(node.kind)?'ellipse':'rounded');const style=(attr(entry.cell,'style')??'').split(';').filter(p=>!['rhombus','ellipse','text'].includes(p)&&!p.startsWith('shape=')&&!p.startsWith('rounded='));entry.cell.setAttribute('style',style.join(';')+';'+(node.kind==='note'?'text;':styleShape(shape)))}
     if(old.color!==node.color&&!base.rendering.preferences.nodeDefaults?.[node.kind]?.fill){const current=styleValue(entry,'fillColor'),oldFill=old.color??(old.kind==='decision'?'#fff8e5':colors.soft);if(current===oldFill)setStyle(entry,{fillColor:node.color??(node.kind==='decision'?'#fff8e5':colors.soft)})}

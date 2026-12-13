@@ -7,9 +7,9 @@ import {TECHNOLOGY_ICONS} from '../../src/drawing/engine/drawio/technology-icons
 
 // Only built-in geometric primitives with no stencil-generated text. Named
 // styles, images, custom shapes and unrecognized properties use the full font.
-const shapes=new Set(['text','ellipse','rhombus','swimlane','group'])
+const shapes=new Set(['text','edgeLabel','ellipse','rhombus','swimlane','group'])
 const geometryShapes=new Set(['rectangle','ellipse','rhombus','table','tableRow','partialRectangle','cylinder','image'])
-const properties=new Set(['shape','image','imageAspect','aspect','movable','resizeWidth','resizeHeight','rounded','fontFamily','fontSize','html','whiteSpace','fontStyle','fontColor','align','verticalAlign','labelPosition','verticalLabelPosition','spacing','spacingLeft','spacingRight','fillColor','strokeColor','strokeWidth','strokeOpacity','arcSize','collapsible','resizable','connectable','ignoreEdge','jettySize','labelWidth','labelBackgroundColor','startArrow','endArrow','startFill','endFill','dashed','dashPattern','exitX','exitY','exitPerimeter','entryX','entryY','entryPerimeter','edgeStyle','curved','bezier','noEdgeStyle','childLayout','startSize','container','recursiveResize','expand','fixedHeader','rowLines','columnLines','swimlaneFillColor','horizontal','swimlaneHead','swimlaneBody','dropTarget','top','left','bottom','right','overflow'])
+const properties=new Set(['shape','image','imageAspect','aspect','movable','resizeWidth','resizeHeight','rounded','fontFamily','fontSize','html','whiteSpace','fontStyle','fontColor','align','verticalAlign','labelPosition','verticalLabelPosition','spacing','spacingLeft','spacingRight','fillColor','strokeColor','strokeWidth','strokeOpacity','arcSize','collapsible','resizable','connectable','ignoreEdge','jettySize','labelWidth','labelBackgroundColor','startArrow','endArrow','startFill','endFill','dashed','dashPattern','exitX','exitY','exitPerimeter','entryX','entryY','entryPerimeter','edgeStyle','curved','bezier','noEdgeStyle','childLayout','startSize','container','recursiveResize','expand','fixedHeader','rowLines','columnLines','swimlaneFillColor','horizontal','swimlaneHead','swimlaneBody','dropTarget','top','left','bottom','right','overflow','points'])
 const canvasBooleans=new Set(['absoluteArcSize','pointerEvents','selectable'])
 for(const key of ['gradientColor','gradientDirection',...canvasBooleans])properties.add(key)
 const arrows=new Set(['none','block','classic','open','oval','diamond'])
@@ -71,7 +71,7 @@ export function compactFontSubset(xml:string,native:NativeDocument):string[]|und
    const equal=token.indexOf('=')
    if(equal<0){if(!shapes.has(token)||seen.has('shape'))return;seen.set('shape',token);continue}
    const key=token.slice(0,equal),value=token.slice(equal+1)
-   if(!properties.has(key)||seen.has(key)&&seen.get(key)!==value&&!repeatablePresentation.has(key)||!value||(key==='image'?!knownFixedIcon(value):!/^[a-zA-Z0-9 .,#_-]+$/.test(value)))return
+   if(!properties.has(key)||seen.has(key)&&seen.get(key)!==value&&!repeatablePresentation.has(key)||!value||(key==='image'?!knownFixedIcon(value):key==='points'?value!=='[]':!/^[a-zA-Z0-9 .,#_-]+$/.test(value)))return
    seen.set(key,value)
    if(key==='html'){if(value!=='0'&&value!=='1')return;html=value}
    if(key==='shape'&&!geometryShapes.has(value))return

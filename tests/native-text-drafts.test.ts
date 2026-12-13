@@ -19,6 +19,13 @@ test('content action snapshots raw fields before a slow capture and exact retry 
  assert.equal(drafts.read(titleKey,''),'等待时的新标题');assert.equal(drafts.read(itemsKey,''),'等待时的新条目')
 })
 
+test('technology input is included in pre-commit field snapshots',()=>{
+ const drafts=new NativeTextDrafts(),key='diagram-a\n'+JSON.stringify(['node-a','technology'])
+ drafts.write(key,'nginxplus')
+ const fields=snapshotNativeContentFields(drafts,'diagram-a',[{op:'update_node',id:'node-a',changes:{technology:'nginxplus'}}])
+ assert.deepEqual(fields.map(field=>[field.key,field.value]),[[key,'nginxplus']])
+})
+
 test('input before blur survives Vue status rerenders and remote record updates until its own commit',async()=>{
  // A small Vue renderer exercises the same controlled value/input binding as
  // NativeStudio without starting a browser or loading the native editor.

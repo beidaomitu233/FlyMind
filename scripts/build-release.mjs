@@ -14,7 +14,16 @@ await mkdir(out,{recursive:true})
 const tar=await readFile(source),hash=bytes=>createHash('sha256').update(bytes).digest('hex')
 const files={
  [tarName]:tar,
- 'README.md':strToU8(`# FlyMind MCP ${pkg.version}\n\n支持 Windows。安装前准备 Node.js（推荐22.12+）和 npm。\n\n打开 [安装与使用](docs/INSTALL_AND_USE.md)，按步骤安装本目录的 ${tarName}、准备绘图资源并连接 Codex。首次依赖与固定资源准备需要联网。\n\n支持泳道图、流程图、架构图、思维导图、数据流图；可在网页继续编辑。\n\n[发布页面](https://github.com/beidaomitu233/FlyMind/releases/tag/${tag}) · [源码](https://github.com/beidaomitu233/FlyMind) · [MIT](LICENSE) · [第三方许可](THIRD_PARTY_NOTICES.md)\n\n应用版本 ${pkg.version}；npm 在线包和 MCP Registry 尚未发布。\n`)
+ 'README.md':strToU8(`# FlyMind MCP ${pkg.version}
+
+Windows 用户请打开 [安装与使用](docs/INSTALL_AND_USE.md)，用本目录的 ${tarName} 安装。需要 Node.js、npm、部署方提供的授权服务 HTTPS 根地址和绘图账号。首次准备资源需要联网。
+
+登录本机工作台后可以手动画图，也可以[连接 Agent](docs/CODEX_SETUP.md)继续编辑同一张图。本机与云端分别保存图形。
+
+支持流程图、泳道图、应用架构图、技术架构图、思维导图和数据流图。
+
+[源码](https://github.com/beidaomitu233/FlyMind) · [MIT](LICENSE) · [第三方许可](THIRD_PARTY_NOTICES.md)
+`)
 }
 for(const file of ['docs/INSTALL_AND_USE.md','docs/CODEX_SETUP.md','LICENSE','THIRD_PARTY_NOTICES.md'])files[file]=await readFile(join(root,file))
 files['SHA256SUMS.txt']=strToU8(`${hash(tar)}  ${tarName}\n`)

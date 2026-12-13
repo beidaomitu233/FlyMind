@@ -3,6 +3,6 @@ Description=FlyMind application services aggregate resource boundary
 
 [Slice]
 MemoryAccounting=yes
-MemoryHigh=1680M
-MemoryMax=1744M
+MemoryHigh=960M
+MemoryMax=1024M
 MemorySwapMax=0

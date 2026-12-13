@@ -1,4 +1,4 @@
-import {spawn,type ChildProcess} from 'node:child_process'
+import {spawn,execFile,type ChildProcess} from 'node:child_process'
 import {mkdtemp,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join,resolve,dirname,basename} from 'node:path'
@@ -24,6 +24,28 @@ async function ownedTreeKill(child:ChildProcess){
  if(process.platform==='win32')await new Promise<void>((resolve,reject)=>{const killer=spawn('taskkill.exe',['/pid',String(child.pid),'/T','/F'],{windowsHide:true,shell:false,stdio:'ignore',timeout:3000});killer.once('error',reject);killer.once('close',code=>code===0||child.exitCode!==null?resolve():reject(new NativeRenderError('BROWSER_CLEANUP_FAILED','无法关闭自有浏览器进程树')))})
  else child.kill('SIGKILL')
 }
+function processAlive(pid:number){
+ try{process.kill(pid,0);return true}catch(error){return (error as NodeJS.ErrnoException)?.code!=='ESRCH'}
+}
+/** Capture the tree before Browser.close: on Windows a renderer/utility child
+ * can occasionally survive after the root PID exits, when tree walking is no
+ * longer possible. The profile is throwaway, so closing those exact leftovers
+ * is required cleanup rather than a forceful shortcut. */
+async function windowsDescendantPids(rootPid:number){
+ if(process.platform!=='win32')return [] as number[]
+ const command=`$all=Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId; $ids=@(${rootPid}); $desc=@(); do { $next=@($all | Where-Object { $ids -contains $_.ParentProcessId -and $ids -notcontains $_.ProcessId } | ForEach-Object {$_.ProcessId}); if($next.Count){ $desc += $next; $ids += $next } } while($next.Count); $desc | ConvertTo-Json -Compress`
+ try{
+  const {stdout}=await new Promise<{stdout:string}>((resolvePromise,reject)=>execFile('powershell.exe',['-NoProfile','-NonInteractive','-Command',command],{windowsHide:true,timeout:3000,maxBuffer:1024*1024},(error,stdout)=>error?reject(error):resolvePromise({stdout})))
+  const parsed=JSON.parse(stdout||'[]');return (Array.isArray(parsed)?parsed:[parsed]).filter(pid=>Number.isSafeInteger(pid)&&pid>0&&pid!==rootPid)
+ }catch{return []}
+}
+async function killWindowsDescendants(pids:number[]){
+ const survivors=pids.filter(processAlive)
+ await Promise.all(survivors.map(pid=>new Promise<void>(resolvePromise=>{const killer=spawn('taskkill.exe',['/pid',String(pid),'/T','/F'],{windowsHide:true,shell:false,stdio:'ignore',timeout:3000});killer.once('error',()=>resolvePromise());killer.once('close',()=>resolvePromise())})))
+ const deadline=Date.now()+1200
+ while(Date.now()<deadline){if(!survivors.some(processAlive))return [];await delay(25)}
+ return survivors.filter(processAlive)
+}
 export async function launchHiddenBrowser(executablePath:string):Promise<HiddenBrowser>{
  const profileDirectory=await mkdtemp(join(tmpdir(),'flymind-render-browser-'))
  let child:ChildProcess|undefined,browser:Browser|undefined,exitResolved=false,closePromise:Promise<void>|undefined
@@ -39,12 +61,15 @@ export async function launchHiddenBrowser(executablePath:string):Promise<HiddenB
  async function close(){
   if(closePromise)return closePromise
   closePromise=(async()=>{
+   const descendants=child?.pid?windowsDescendantPids(child.pid):Promise.resolve([] as number[])
    if(browser?.isConnected()){
     const command=browser.newBrowserCDPSession().then(session=>session.send('Browser.close')).catch(()=>{})
     await Promise.race([command,delay(1500)])
    }
    transport.close();await Promise.race([browser?.close().catch(()=>{}),delay(1500)])
    if(child?.pid&&!exitResolved){await Promise.race([exited,delay(3000)]);if(!exitResolved){await ownedTreeKill(child);await Promise.race([exited,delay(3000)])}if(!exitResolved)throw new NativeRenderError('BROWSER_CLEANUP_FAILED','自有浏览器未退出，未清理仍使用中的临时目录')}
+   const leftover=await killWindowsDescendants(await descendants)
+   if(leftover.length)throw new NativeRenderError('BROWSER_CLEANUP_FAILED','自有浏览器子进程未退出：'+leftover.join(','))
    if(dirname(resolve(profileDirectory))!==resolve(tmpdir())||!basename(profileDirectory).startsWith('flymind-render-browser-'))throw new NativeRenderError('BROWSER_CLEANUP_FAILED','拒绝清理非本次浏览器临时目录');await rm(profileDirectory,{recursive:true,force:true,maxRetries:5,retryDelay:100})
   })();return closePromise
  }

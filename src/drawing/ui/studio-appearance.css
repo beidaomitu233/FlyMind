@@ -7,6 +7,14 @@
   --studio-ink:var(--ui-text);--studio-muted:var(--ui-muted);--studio-line:var(--ui-border);
   --studio-brand:var(--ui-accent);--studio-soft:var(--ui-active);
   --fm-viewport-bg:var(--ui-canvas);--fm-viewport-text:var(--ui-muted);--fm-viewport-line:var(--ui-border);--fm-viewport-accent:var(--ui-accent);
+  /* Dialog surfaces shared by the import/activity dialogs (TASK-020): without
+     these mappings their light fallbacks were invisible in the dark theme. */
+  --fm-muted:var(--ui-muted);--fm-border:var(--ui-border);--fm-surface:var(--ui-raised);--fm-surface-soft:var(--ui-input);--fm-accent:var(--ui-accent);
+  --fm-ok-bg:#e4f3ea;--fm-ok-text:#276f46;--fm-warn-bg:#fbf0dd;--fm-warn-text:#8a5a10;
+  --fm-error-bg:#fbe7e7;--fm-error-text:#a83f3f;--fm-error-border:#f0caca;
+  --fm-neutral-bg:#eef0f4;--fm-neutral-text:var(--ui-muted);--fm-hint:#8a5a10;
+  --fm-drop-active:var(--ui-active);
+  --fm-kind-project-bg:#e9e5fb;--fm-kind-project-text:#5c55c9;--fm-kind-drawio-bg:#e2f0e9;--fm-kind-drawio-text:#276f46;
   color-scheme:light;color:var(--ui-text);background:var(--ui-main);font-size:13px;
 }
 .studio-root.native-appearance[data-appearance="dark"] {
@@ -14,6 +22,10 @@
   --ui-input:#262626;--ui-hover:#303030;--ui-active:#353047;--ui-border:#383838;
   --ui-text:#e7e7e7;--ui-muted:#a1a1a1;--ui-subtle:#808080;--ui-accent:#8b83ff;
   --ui-danger:#e4948d;--ui-warning-bg:#342b24;--ui-warning:#dbb38b;--ui-shadow:0 16px 48px #0006;
+  --fm-ok-bg:#16341f;--fm-ok-text:#86d5a6;--fm-warn-bg:#3a2c11;--fm-warn-text:#e2b971;
+  --fm-error-bg:#3d2020;--fm-error-text:#e8a1a1;--fm-error-border:#5c3131;
+  --fm-neutral-bg:#2e2e2e;--fm-hint:#dfa855;
+  --fm-kind-project-bg:#322e4d;--fm-kind-project-text:#aca1f2;--fm-kind-drawio-bg:#1d3527;--fm-kind-drawio-text:#8ecfae;
   color-scheme:dark;
 }
 .studio-root.native-appearance button {font-size:13px;border-radius:6px;transition:box-shadow .15s,border-color .15s}
@@ -66,7 +78,8 @@
 .studio-root.native-appearance .workspace-file-name {font-size:13px;font-weight:400;line-height:1.6}
 .studio-root.native-appearance .workspace-file-open {min-height:36px;padding-top:8px!important;padding-bottom:8px!important}
 .studio-root.native-appearance .workspace-folder-open>span {font-size:13px}
-.studio-root.native-appearance :is(.workspace-file-open time,.workspace-file-status,.workspace-show-more,.workspace-empty) {color:var(--ui-subtle)}
+/* Small sidebar text must keep 4.5:1 contrast; --ui-subtle fails at these sizes (TASK-020). */
+.studio-root.native-appearance :is(.workspace-file-open time,.workspace-file-status,.workspace-show-more,.workspace-empty) {color:var(--ui-muted)}
 .studio-root.native-appearance :is(.workspace-footer,.workspace-root-files.separated,.workspace-trash-row) {border-color:var(--ui-border)}
 .studio-root.native-appearance .workspace-footer button {font-size:12px;color:var(--ui-muted);min-height:32px}
 .studio-root.native-appearance .workspace-footer button:hover {color:var(--ui-text);background:var(--ui-hover)}
@@ -89,6 +102,9 @@
 .studio-root.native-appearance ::placeholder {color:var(--ui-subtle);opacity:1}
 .studio-root.native-appearance .studio-property-empty {color:var(--ui-muted);font-size:13px}
 .studio-root.native-appearance .studio-overlay {background:#12121266;backdrop-filter:blur(3px)}
+/* vw-sized dialogs must also respect the overlay padding at narrow widths/high
+     zoom, otherwise they bleed a few pixels past the viewport edge (TASK-020). */
+.studio-root.native-appearance .studio-overlay .studio-dialog {max-width:100%}
 .studio-root.native-appearance :is(.studio-dialog,.native-import-review,.native-mapping-review) {background:var(--ui-raised);border-color:var(--ui-border);color:var(--ui-text);box-shadow:var(--ui-shadow)}
 .studio-root.native-appearance .studio-dialog {border-radius:12px}
 .studio-root.native-appearance .studio-dialog-heading h2 {font-size:17px;font-weight:550}

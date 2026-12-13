@@ -11,7 +11,7 @@ import {NativeDiagramService} from '../server/application/native-diagrams'
 import {NativeExportService} from '../server/application/native-exports'
 import {NativeExportWorker} from '../server/exports/worker'
 import {CloudExportPool} from '../server/cloud/export-pool'
-import {EXPORT_FORMATS,type NativeExportRenderer} from '../server/exports/types'
+import {EXPORT_FORMATS,NATIVE_EXPORT_QUEUE_STORE_LIMIT,NATIVE_EXPORT_QUEUE_WORKSPACE_LIMIT,type NativeExportRenderer} from '../server/exports/types'
 import {sha256,exportSnapshotHash,prepareNativeArtifacts,verifyNativeArtifact} from '../server/exports/artifacts'
 import {exportBasename} from '../src/drawing/core/export-metadata'
 import type {DrawingProjectV3} from '../src/drawing/engine/types'
@@ -71,6 +71,19 @@ test('export enqueue uses immutable same-SQLite snapshots, strict options, CAS a
     const stored=await s.store.getNativeExport(replay.id);assert.deepEqual(stored.job.snapshot,s.record.document);assert.equal(stored.job.snapshotSha256,exportSnapshotHash(s.record.document))
     assert.equal(sql(s.store,db=>(db.prepare('SELECT count(*) n FROM native_export_jobs').get() as any).n),1)
   }finally{await cleanup(s.root)}
+})
+
+test('durable export queue admission is bounded while idempotent replay remains available',async()=>{
+ const s=await setup()
+ try{
+  assert.equal(NATIVE_EXPORT_QUEUE_WORKSPACE_LIMIT,16);assert.equal(NATIVE_EXPORT_QUEUE_STORE_LIMIT,64)
+  const jobs=[]
+  for(let index=0;index<NATIVE_EXPORT_QUEUE_WORKSPACE_LIMIT;index++)jobs.push(await create(s,'queue-bound-'+index))
+  await assert.rejects(create(s,'queue-bound-overflow'),(error:any)=>error.code==='EXPORT_QUEUE_FULL'&&error.status===429)
+  const replay=await create(s,'queue-bound-0')
+  assert.equal(replay.id,jobs[0].id,'idempotent replay must not be rejected as a new queue admission')
+  assert.equal(sql(s.store,db=>(db.prepare("SELECT count(*) n FROM native_export_jobs WHERE status IN ('queued','running')").get() as any).n),NATIVE_EXPORT_QUEUE_WORKSPACE_LIMIT)
+ }finally{await cleanup(s.root)}
 })
 
 test('single worker publishes five verified files from one snapshot without changing document times',async()=>{

@@ -18,7 +18,7 @@ import {cloudReleaseSchema} from './cloud/mcp-compat'
 import {nativeCanvasRenderSignature} from '../src/drawing/engine/native-canvas'
 import {canonicalContentJson} from '../src/drawing/engine/content-hash'
 import {workspaceDataRootId} from './native-pilot'
-import type {EnqueueNativeExport,StoredNativeExport,NativeExportManifest} from './exports/types'
+import {NATIVE_EXPORT_QUEUE_STORE_LIMIT,NATIVE_EXPORT_QUEUE_WORKSPACE_LIMIT,type EnqueueNativeExport,type StoredNativeExport,type NativeExportManifest} from './exports/types'
 import type {MigrationCommit} from './migrations/types'
 import {RESTORE_MARKER} from './backups/marker'
 import type {NativeImportSource} from './imports/source'
@@ -132,7 +132,7 @@ export class DiagramStore {
   async update(id:string,revision:number,input:unknown){return this.change(id,revision,()=>validateDocument(input))}
   async patch(id:string,revision:number,ops:DiagramOperation[]){return this.change(id,revision,d=>applyOperations(d,ops))}
   async change(id:string,revision:number,fn:(d:DiagramDocument)=>DiagramDocument){return this.transaction(db=>{const prev=this.record(db,id);if(!Number.isInteger(revision)||revision!==prev.revision)throw new StoreError(`版本冲突：当前为 ${prev.revision}，请重新读取并合并`,409,prev.revision);const next=validateDocument(fn(copy(prev.document)));assertLockedObjects(prev.document,next);freezeNewLocks(next,prev.document);next.id=id;next.createdAt=prev.createdAt;next.updatedAt=Date.now();const json=JSON.stringify(projectDocument(next));db.prepare('UPDATE diagrams SET document=?,revision=revision+1,saved_at=? WHERE id=? AND revision=? AND deleted_at IS NULL').run(json,next.updatedAt,id,revision);db.prepare('INSERT INTO diagram_versions VALUES(?,?,?,?)').run(id,revision+1,json,next.updatedAt);return this.record(db,id)})}
-  async delete(id:string,revision:number,expectedDataRootId?:string){return this.transaction(db=>{if(expectedDataRootId!==undefined)this.assertNativeIdentity(db,expectedDataRootId);this.id(id);const row=db.prepare('SELECT deleted_at FROM diagrams WHERE id=?').get(id) as any;if(row?.deleted_at!==null&&row?.deleted_at!==undefined)return;const prev=this.storedRecord(db,id);if(revision!==prev.revision)throw new StoreError('版本冲突，请读取最新图形',409,prev.revision);db.prepare('UPDATE diagrams SET deleted_at=? WHERE id=?').run(Date.now(),id);this.activity(db,{action:'delete',diagramId:id,groupId:prev.workspaceGroupId,fromRevision:prev.revision,toRevision:prev.revision})})}
+  async delete(id:string,revision:number,expectedDataRootId?:string){return this.transaction(db=>{if(expectedDataRootId!==undefined)this.assertNativeIdentity(db,expectedDataRootId);this.id(id);const row=db.prepare('SELECT revision,deleted_at FROM diagrams WHERE id=?').get(id) as any;if(row?.deleted_at!==null&&row?.deleted_at!==undefined){if(row.revision===revision)return;throw new StoreError('图形删除状态已变化，请刷新后重试',409,row.revision,'REVISION_CONFLICT')}const prev=this.storedRecord(db,id);if(revision!==prev.revision)throw new StoreError('版本冲突，请读取最新图形',409,prev.revision);db.prepare('UPDATE diagrams SET deleted_at=? WHERE id=?').run(Date.now(),id);this.activity(db,{action:'delete',diagramId:id,groupId:prev.workspaceGroupId,fromRevision:prev.revision,toRevision:prev.revision})})}
   private trash(db:DB):NativeTrashItem[]{return readTrashRows(db)}
   async listTrash(){return this.use(db=>this.trash(db))}
   private deletedRecord(db:DB,id:string,revision:number,deletedAt:number){this.id(id);const row=db.prepare('SELECT * FROM diagrams WHERE id=?').get(id) as any;if(!row)throw new StoreError('回收站中没有该图形',404);if(row.deleted_at===null||row.revision!==revision||row.deleted_at!==deletedAt)throw new StoreError('回收站内容已变化，请刷新后重试',409,row.revision);return row}
@@ -356,6 +356,8 @@ export class DiagramStore {
       // A local worker's admission state can change while its snapshot is being
       // prepared. Recheck synchronously after transactional idempotency.
       assertCanEnqueue?.()
+      const depth=db.prepare("SELECT (SELECT COUNT(*) FROM native_export_jobs WHERE status IN ('queued','running')) AS store,(SELECT COUNT(*) FROM native_export_jobs WHERE status IN ('queued','running') AND data_root_id=?) AS workspace").get(value.expectedDataRootId) as {store:number;workspace:number}
+      if(depth.workspace>=NATIVE_EXPORT_QUEUE_WORKSPACE_LIMIT||depth.store>=NATIVE_EXPORT_QUEUE_STORE_LIMIT)throw new StoreError('导出队列已满，请等待当前任务完成后重试',429,undefined,'EXPORT_QUEUE_FULL')
       const current=this.storedRecord(db,value.diagramId)
       if(current.format!==3)throw new StoreError('旧图尚未迁移为原生格式',409,current.revision,'NATIVE_DOCUMENT_REQUIRED')
       if(value.sourceJobId){const source=this.exportRow(db,value.sourceJobId);this.exportAccess(db,source);if(source.status!=='failed'||source.diagramId!==value.diagramId||source.snapshotSha256!==value.snapshotSha256||source.revision!==value.expectedRevision)throw new StoreError('只能重试原失败任务的不可变快照',409,undefined,'EXPORT_RETRY_INVALID')}

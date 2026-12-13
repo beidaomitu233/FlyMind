@@ -56,7 +56,10 @@ export function layoutTechnical(content:DiagramContent,sizes:ReadonlyMap<string,
   const rows=new Map<number,number>(),placed=nodes.map(node=>{const column=rank[technicalCategory(node)]??depth.get(node.id)??0,row=rows.get(column)??0;rows.set(column,row+1);const s=sizes.get(node.id),x=64+column*330,y=150+row*210;return {node,box:{x:orientation==='horizontal'?x:y,y:orientation==='horizontal'?y:x,width:s?.width??180,height:Math.max(148,s?.height??148)}}})
   return {placed,regions:[] as TechnicalRegion[],orientation}
  }
- const category=(id:string):TechnicalCategory=>{const counts=new Map<TechnicalCategory,number>();for(const n of members(id)){const c=technicalCategory(n);counts.set(c,(counts.get(c)??0)+1)}return [...counts].sort((a,b)=>b[1]-a[1])[0]?.[0]??'other'}
+ // A mixed group (e.g. one database beside queue/lock components) must stay on
+ // the main chain: auxiliary strips are small by design and cannot absorb a
+ // tall multi-component group. Ties therefore prefer primary categories.
+ const category=(id:string):TechnicalCategory=>{const counts=new Map<TechnicalCategory,number>();for(const n of members(id)){const c=technicalCategory(n);counts.set(c,(counts.get(c)??0)+1)}return [...counts].sort((a,b)=>b[1]-a[1]||Number(!primary.has(a[0]))-Number(!primary.has(b[0])))[0]?.[0]??'other'}
  const groupByNode=new Map(nodes.map(n=>[n.id,n.groupId])),depth=new Map(content.groups.map(g=>[g.id,0]))
  // Bounded relaxation is only a tie-breaker; cycles never generate new links.
  for(let pass=0;pass<content.groups.length;pass++){let changed=false;for(const edge of content.edges){const a=groupByNode.get(edge.source),b=groupByNode.get(edge.target);if(a&&b&&a!==b&&primary.has(category(a))&&primary.has(category(b))&&edge.kind!=='feedback'){const next=Math.min(content.groups.length,(depth.get(a)??0)+1);if(next>(depth.get(b)??0)){depth.set(b,next);changed=true}}}if(!changed)break}
@@ -64,7 +67,11 @@ export function layoutTechnical(content:DiagramContent,sizes:ReadonlyMap<string,
  const top=groups.filter(g=>['scheduler','messaging','locking'].includes(g.category)).sort((a,b)=>['scheduler','messaging','locking'].indexOf(a.category)-['scheduler','messaging','locking'].indexOf(b.category)),bottom=groups.filter(g=>['operations','observability'].includes(g.category)).sort((a,b)=>['operations','observability'].indexOf(a.category)-['operations','observability'].indexOf(b.category))
  const size=(n:DiagramNode)=>({width:Math.max(160,sizes.get(n.id)?.width??180),height:Math.max(148,sizes.get(n.id)?.height??148)})
  const nodeGap=(id:string)=>content.edges.some(e=>e.label?.trim()&&groupByNode.get(e.source)===id&&groupByNode.get(e.target)===id)?64:18
- const placed:TechnicalPlacement[]=[],regions:TechnicalRegion[]=[],gap=150,pad=18,mainPad=48,mainY=top.length?400:150
+ const placed:TechnicalPlacement[]=[],regions:TechnicalRegion[]=[],gap=150,pad=18,mainPad=48
+ // The main strip starts below the actual top auxiliary strip. A fixed offset
+ // let a tall scheduler/messaging/locking group overlap the main chain.
+ const topStripHeight=Math.max(0,...top.map(g=>members(g.id).reduce((h,n)=>h+size(n).height,0)+2*pad+Math.max(0,members(g.id).length-1)*18))
+ const mainY=top.length?140+topStripHeight+110:150
  const mainHeight=Math.max(340,...main.map(g=>members(g.id).reduce((h,n)=>h+size(n).height,0)+Math.max(0,members(g.id).length-1)*nodeGap(g.id)+2*mainPad))
  const loose=nodes.filter(n=>!n.groupId),clientWidth=Math.max(0,...loose.map(n=>size(n).width)),start=64+(loose.length?clientWidth+gap:0)
  let x=start

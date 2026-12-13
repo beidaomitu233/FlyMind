@@ -4,6 +4,7 @@ import {ROUTING_SUPPLY,type RoutingSupply} from './routing-supply'
 import {attr,cellText,children,element,fail,parseNative,serialize,type NativeDocument,type NativeCell} from './xml'
 import {box,mainEntries,businessType,geometry,setStyle,styleValue} from './state'
 import {textUnits} from './template'
+import {TEXT_LINE_RATIO,wrappedLineCount} from './text-fit'
 import {planOuterReturns,outerReturnPort,assertOuterSeparation,oppositeBlocks,isOuterReturn} from './return-routing'
 export interface RoutePoint {x:number;y:number}
 export interface RouteBox {id:string;x:number;y:number;w:number;h:number}
@@ -52,7 +53,44 @@ export function nativeForbiddenRegions(n:NativeDocument):RouteBox[]{
  }
  return result
 }
-export interface NativeLayoutIssue {code:string;cellIds:string[]}
+export interface NativeLayoutIssue {code:string;cellIds:string[];detail?:{deficit?:number;lines?:number;font?:number;width?:number;height?:number;text?:string}}
+const spacingInset=(style:string,key:'spacing'|'spacingLeft'|'spacingRight'|'spacingTop'|'spacingBottom')=>{const base=Number((style.match(/(?:^|;)spacing=([^;]+)/)??[])[1]??0);if(key==='spacing')return base;const specific=(style.match(new RegExp('(?:^|;)'+key+'=([^;]+)'))??[])[1];return specific!==undefined?Number(specific):base}
+/** Read-only visible-text fit for one native cell, mirroring the compile-time
+ * allocation budgets. Returns undefined when the cell carries no measurable
+ * fixed-box text (containers, edges themselves, empty labels). */
+export function measureTextOverflow(entry:NativeCell):{lines:number;font:number;width:number;height:number;deficitHeight:number;text:string}|undefined{
+ if(attr(entry.cell,'vertex')!=='1')return
+ const text=cellText(entry);if(!text.trim())return
+ const type=businessType(entry),role=attr(entry.object,'fmRole')??'main'
+ const measurable=(type==='node'&&role==='main')||(['title','body','item','badge'].includes(role)&&type==='node')||role==='edge-label'||(type==='decoration'&&role==='title')||(type==='lane'&&role==='main')||(type==='phase'&&role==='title')
+ if(!measurable)return
+ const style=attr(entry.cell,'style')??'',g=children(entry.cell,'mxGeometry')[0];if(!g)return
+ const width=Number(attr(g,'width')??0),height=Number(attr(g,'height')??0)
+ if(!(width>0)||!(height>0)||width>50000||height>50000)return
+ const font=Number((style.match(/(?:^|;)fontSize=([^;]+)/)??[])[1]??16)
+ // Vertical phase headings stack glyphs inside a fixed-width html div whose
+ // line height is part of the compiled contract (32.8px per character).
+ if(attr(entry.object,'fmTextLayout')==='phase-vertical'){
+  const need=[...text].length*32.8
+  return {lines:[...text].length,font,width,height,deficitHeight:need-height,text}
+ }
+ const diamond=/(?:^|;)(?:shape=)?rhombus(?:;|$)/.test(style),ellipse=/(?:^|;)ellipse(?:;|$)/.test(style)&&!/(?:^|;)shape=(?!ellipse)/.test(style)
+ const shapeFactor=diamond?.5:ellipse?.72:1
+ const usableWidth=Math.max(font,width*shapeFactor-spacingInset(style,'spacingLeft')-spacingInset(style,'spacingRight'))
+ const lines=wrappedLineCount(text,font,usableWidth)
+ const need=lines*font*TEXT_LINE_RATIO
+ const verticalInset=shapeFactor===1?spacingInset(style,'spacingTop')+spacingInset(style,'spacingBottom'):0
+ const available=height*(diamond?.5:ellipse?.72:1)-verticalInset
+ return {lines,font,width,height,deficitHeight:need-available,text}
+}
+function textOverflowIssues(n:NativeDocument):NativeLayoutIssue[]{
+ const issues:NativeLayoutIssue[]=[]
+ for(const entry of n.cells.values()){
+  const fit=measureTextOverflow(entry)
+  if(fit&&fit.deficitHeight>1)issues.push({code:'TEXT_OVERFLOW',cellIds:[entry.id],detail:{deficit:Math.ceil(fit.deficitHeight*10)/10,lines:fit.lines,font:fit.font,width:fit.width,height:fit.height,text:fit.text.slice(0,24)}})
+ }
+ return issues
+}
 /** Read-only machine gate for AI first layout / explicit relayout only. Manual
  * save/project does not invoke this and therefore does not rearrange drafts. */
 export function inspectNativeLayout(n:NativeDocument,checkAspect=false):NativeLayoutIssue[]{
@@ -77,7 +115,8 @@ export function inspectNativeLayout(n:NativeDocument,checkAspect=false):NativeLa
  const tracks=new Map<string,Array<{edgeId:string;from:number;to:number;direction:number}>>()
  for(const [edgeId,points]of routes)for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i],vertical=a.x===b.x;if(!vertical&&a.y!==b.y)continue;const from=vertical?a.y:a.x,to=vertical?b.y:b.x;if(from===to)continue;const key=(vertical?'v:':'h:')+(Math.round((vertical?a.x:a.y)*1e6)/1e6),track=tracks.get(key)??[];track.push({edgeId,from:Math.min(from,to),to:Math.max(from,to),direction:Math.sign(to-from)});tracks.set(key,track)}
  for(const track of tracks.values()){track.sort((a,b)=>a.from-b.from);for(let i=0;i<track.length;i++)for(let j=i+1;j<track.length&&track[j].from<track[i].to-1;j++)if(track[i].edgeId!==track[j].edgeId&&track[i].direction!==track[j].direction){const a=n.cells.get(track[i].edgeId)!,b=n.cells.get(track[j].edgeId)!,reciprocal=attr(a.cell,'source')===attr(b.cell,'target')&&attr(a.cell,'target')===attr(b.cell,'source');if(!reciprocal)add('OPPOSITE_ROUTE_OVERLAP',track[i].edgeId,track[j].edgeId)}}
- if(checkAspect&&nodes.length>=4){const width=Math.max(...nodes.map(b=>b.x+b.w))-Math.min(...nodes.map(b=>b.x)),height=Math.max(...nodes.map(b=>b.y+b.h))-Math.min(...nodes.map(b=>b.y));if(width>1800&&width/height>3.2)add('UNREADABLE_ASPECT_RATIO',...nodes.map(n=>n.id))}
+ if(checkAspect&&nodes.length>=4){const width=Math.max(...nodes.map(b=>b.x+b.w))-Math.min(...nodes.map(b=>b.x)),height=Math.max(...nodes.map(b=>b.y+b.h))-Math.min(...nodes.map(b=>b.y));if(width>1800&&width/height>3.2||height>1800&&height/width>3.2)add('UNREADABLE_ASPECT_RATIO',...nodes.map(n=>n.id))}
+ issues.push(...textOverflowIssues(n))
  return issues
 }
 export function assertNativeLayout(n:NativeDocument,checkAspect=false){const issues=inspectNativeLayout(n,checkAspect).filter(issue=>issue.code!=='UNREADABLE_ASPECT_RATIO');if(issues.length)fail('DRAWING_LAYOUT_FAILED',JSON.stringify({issues:issues.slice(0,20),total:issues.length}))}
@@ -147,7 +186,7 @@ function labelDimensions(n:NativeDocument,entry:NativeCell){
  const text=readControlledEdge(n,entry)??attr(entry.object,'label')??attr(entry.cell,'value')??'',font=Number(styleValue(entry,'fontSize')??13),labelWidth=Number(styleValue(entry,'labelWidth')??180),lines=text.split('\n').reduce((n,line)=>n+Math.max(1,Math.ceil(textUnits(line)*font/Math.max(font,labelWidth-2))),0)
  // Match the conservative native occupancy used by the read-only quality gate
  // (label width + spacing, line-height + spacing), not a smaller text-only box.
- return {w:Math.max(16,labelWidth+12),h:Math.ceil(lines*font*1.2)+12}
+ return {w:Math.max(16,labelWidth+12),h:Math.ceil(lines*font*TEXT_LINE_RATIO)+12}
 }
 function labelSlot(n:NativeDocument,entry:NativeCell,points:RoutePoint[],obstacles:RouteBox[],routes:Map<string,RoutePoint[]>,placed:LabelRect[]):{rect?:LabelRect;w:number;h:number}{
  const {w,h}=labelDimensions(n,entry),source=n.cells.get(attr(entry.cell,'source')??'')
@@ -185,7 +224,7 @@ function existingOccupancy(n:NativeDocument,e:NativeCell,byId:Map<string,RouteBo
  // Existing mxGeometry.x is a normalized path position, y is normal distance.
  const fraction=(Number(attr(g,'x')??0)+1)/2,total=points.slice(1).reduce((sum,p,i)=>sum+Math.hypot(p.x-points[i].x,p.y-points[i].y),0);let remaining=Math.max(0,Math.min(1,fraction))*total,anchor=points[0],normal={x:0,y:0}
  for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i],len=Math.hypot(b.x-a.x,b.y-a.y);if(remaining<=len){anchor={x:a.x+(b.x-a.x)*(len?remaining/len:0),y:a.y+(b.y-a.y)*(len?remaining/len:0)};normal={x:len?(b.y-a.y)/len:0,y:len?-(b.x-a.x)/len:0};break}remaining-=len}
- const off=children(g,'mxPoint').find(p=>attr(p,'as')==='offset'),font=Number(styleValue(e,'fontSize')??13),text=readControlledEdge(n,e)??attr(e.object,'label')??attr(e.cell,'value')??'',width=Number(styleValue(e,'labelWidth')??Math.max(24,textUnits(text)*font)),height=Math.ceil(Math.max(1,Math.ceil(textUnits(text)*font/width))*font*1.2)+12,y=Number(attr(g,'y')??0)
+ const off=children(g,'mxPoint').find(p=>attr(p,'as')==='offset'),font=Number(styleValue(e,'fontSize')??13),text=readControlledEdge(n,e)??attr(e.object,'label')??attr(e.cell,'value')??'',width=Number(styleValue(e,'labelWidth')??Math.max(24,textUnits(text)*font)),height=Math.ceil(Math.max(1,Math.ceil(textUnits(text)*font/width))*font*TEXT_LINE_RATIO)+12,y=Number(attr(g,'y')??0)
  return {points,label:text?{edgeId:e.id,x:anchor.x+normal.x*y+Number(off&&attr(off,'x')||0)-width/2-6,y:anchor.y+normal.y*y+Number(off&&attr(off,'y')||0)-height/2,w:width+12,h:height}:undefined}
 }
 /** Read-only saved routes/labels for local edits; never invokes the solver. */
@@ -247,6 +286,74 @@ export async function routeNativeEdges(n:NativeDocument,affected:NativeCell[]):P
  // use their facing sides. This keeps incoming and outgoing segments distinct.
  if(kind==='architecture')for(const edge of edges){const a=byId.get(edge.source??''),b=byId.get(edge.target??''),s=n.cells.get(edge.source??''),t=n.cells.get(edge.target??'');if(!a||!b||!s||!t||a.id===b.id)continue;const same=attr(s.cell,'parent')===attr(t.cell,'parent'),peer=(id:string)=>mainEntries(n).some(e=>{const source=n.cells.get(attr(e.cell,'source')??''),target=n.cells.get(attr(e.cell,'target')??'');return businessType(e)==='edge'&&!!(readControlledEdge(n,e)??cellText(e)).trim()&&source&&target&&source.id!==target.id&&[source.id,target.id].includes(id)&&attr(source.cell,'parent')===attr(target.cell,'parent')});if(!peer(s.id)&&!peer(t.id))continue;const alongX=same?Math.abs(b.x-a.x)>=Math.abs(b.y-a.y):horizontal,positive=alongX?b.x>a.x:b.y>a.y,endpoint=(box:RouteBox,start:boolean)=>alongX?{x:positive===start?1:0,y:(Math.round(box.y+box.h/2)-box.y)/box.h,dir:positive===start?8:4}:{x:(Math.round(box.x+box.w/2)-box.x)/box.w,y:positive===start?1:0,dir:positive===start?2:1};edge.sourceConstraint=endpoint(a,true);edge.targetConstraint=endpoint(b,false);edge.sourceJetty=24;edge.targetJetty=24;}
  if(kind==='technical')for(const edge of edges){const s=n.cells.get(edge.source??''),t=n.cells.get(edge.target??'');if(!s||!t)continue;const node=(e:NativeCell)=>({id:e.id,label:cellText(e),kind:'module' as const,technology:attr(e.object,'fmTechnology')}),ports=technicalDependencyPorts(node(s),node(t)),pin=(box:RouteBox,x:number,y:number)=>({x:x===0||x===1?x:(Math.round(box.x+x*box.w)-box.x)/box.w,y:y===0||y===1?y:(Math.round(box.y+y*box.h)-box.y)/box.h,dir:x===0?4:x===1?8:y===0?1:2});if(ports.exitX===undefined&&attr(s.cell,'parent')===attr(t.cell,'parent')){const a=byId.get(s.id)!,b=byId.get(t.id)!;Object.assign(ports,Math.abs(b.y-a.y)>Math.abs(b.x-a.x)?{exitX:.5,exitY:b.y>a.y?1:0,entryX:.5,entryY:b.y>a.y?0:1}:{exitX:b.x>a.x?1:0,exitY:.5,entryX:b.x>a.x?0:1,entryY:.5});}if(ports.exitX!==undefined&&ports.entryX!==undefined){edge.sourceConstraint=pin(byId.get(s.id)!,ports.exitX,ports.exitY);edge.targetConstraint=pin(byId.get(t.id)!,ports.entryX,ports.entryY);edge.sourceJetty=24;edge.targetJetty=24;}}
+ // Category ports encode the canonical strip placement. When the actual
+ // grouping contradicts it (a queue pulled into the storage band, a lock wedged
+ // under its consumer), the fixed direction is geometrically impossible or
+ // opposed to the real displacement and the solver answers degenerate straight
+ // lines. Validate direction consistency plus a short clearance ray from each
+ // pin; contradictory pairs fall back to positional facing pins, still solved
+ // by the same orthogonal pipeline rather than hand-invented waypoints.
+ if(kind==='technical'){
+  const dirVec:Record<number,[number,number]>={1:[0,-1],2:[0,1],4:[-1,0],8:[1,0]}
+  const pinAt=(b:RouteBox,x:number,y:number)=>({x:x===0||x===1?x:(Math.round(b.x+x*b.w)-b.x)/b.w,y:y===0||y===1?y:(Math.round(b.y+y*b.h)-b.y)/b.h,dir:x===0?4:x===1?8:y===0?1:2})
+  for(const edge of edges){
+   if(!edge.sourceConstraint||!edge.targetConstraint)continue
+   const s=byId.get(edge.source!)!,t=byId.get(edge.target!)!,sc=edge.sourceConstraint,tc=edge.targetConstraint
+   const dx=t.x+t.w/2-(s.x+s.w/2),dy=t.y+t.h/2-(s.y+s.h/2),ev=dirVec[sc.dir],nv=dirVec[tc.dir]
+   let valid=ev[0]*dx+ev[1]*dy>=-4&&nv[0]*dx+nv[1]*dy<=4
+   if(valid)for(const [box,pp,self,other] of[[s,sc,edge.source,edge.target],[t,tc,edge.target,edge.source]]as[RouteBox,{x:number,y:number,dir:number},string,string][]){
+    const v=dirVec[pp.dir],from={x:box.x+pp.x*box.w,y:box.y+pp.y*box.h},to={x:from.x+v[0]*40,y:from.y+v[1]*40}
+    if(vertices.some(o=>o.id!==self&&o.id!==other&&meetsBox(from,to,o,12))){valid=false;break}
+   }
+   if(!valid){
+    // Bounded deterministic search: score every exit/entry side pair by
+    // alignment with the real displacement, then take the first pair whose
+    // short clearance rays are unobstructed. This never invents waypoints;
+    // it only chooses which shape sides the orthogonal solver may use.
+    const dirs=[1,2,4,8] as const
+    const clear=(box:RouteBox,dir:number,self:string,other:string)=>{const v=dirVec[dir],from={x:box.x+box.w/2,y:box.y+box.h/2},px={x:dir===4?box.x:dir===8?box.x+box.w:from.x,y:dir===1?box.y:dir===2?box.y+box.h:from.y},to={x:px.x+v[0]*40,y:px.y+v[1]*40};return !vertices.some(o=>o.id!==self&&o.id!==other&&meetsBox(px,to,o,12))}
+    const pairs:{exit:number,entry:number,score:number}[]=[]
+    for(const exit of dirs)for(const entry of dirs){const e=dirVec[exit],nv2=dirVec[entry];pairs.push({exit,entry,score:(e[0]*dx+e[1]*dy)-(nv2[0]*dx+nv2[1]*dy)})}
+    pairs.sort((a,b)=>b.score-a.score||a.exit-b.exit||a.entry-b.entry)
+    const chosen=pairs.find(c=>clear(s,c.exit,edge.source!,edge.target!)&&clear(t,c.entry,edge.target!,edge.source!))??pairs[0]
+    const side=(dir:number)=>dir===1?{x:.5,y:0}:dir===2?{x:.5,y:1}:dir===4?{x:0,y:.5}:{x:1,y:.5}
+    const out=side(chosen.exit),inn=side(chosen.entry)
+    edge.sourceConstraint=pinAt(s,out.x,out.y);edge.targetConstraint=pinAt(t,inn.x,inn.y)
+   }
+  }
+ }
+ // Converging edges pinned to the exact same fixed point of one shape cannot
+ // batch (the solver rejects duplicate fixed pins) and would enter through one
+ // indistinguishable spot anyway. Spread colliding pins evenly along their
+ // side, ordered by the far endpoint so the ordering itself avoids crossings.
+ // One shape side is a single resource: incoming and outgoing pins share it,
+ // so the grouping must cover both roles in one pass.
+ // Architecture layer crossings converge on wide band cards the same way:
+ // spread colliding pins so the batch solver can nudge their tracks apart.
+ if(kind==='technical'||kind==='architecture'){
+  const groups=new Map<string,{pin:{x:number,y:number,dir:number},axis:number,id:string,box:RouteBox,vertical:boolean}[]>()
+  for(const edge of edges)for(const side of['source','target'] as const){
+   const pin=(side==='source'?edge.sourceConstraint:edge.targetConstraint)as {x:number,y:number,dir:number}|undefined
+   const fixedId=side==='source'?edge.source:edge.target,otherId=side==='source'?edge.target:edge.source
+   if(!pin||!fixedId||!otherId)continue
+   const box=byId.get(fixedId),other=byId.get(otherId)
+   if(!box||!other)continue
+   const vertical=pin.dir===4||pin.dir===8,coord=vertical?pin.y:pin.x
+   const key=fixedId+':'+pin.dir+':'+Math.round(coord*1e4)
+   const list=groups.get(key)??[]
+   list.push({pin,axis:vertical?other.y+other.h/2:other.x+other.w/2,id:edge.id+':'+side,box,vertical})
+   groups.set(key,list)
+  }
+  for(const list of groups.values()){
+   if(list.length<2)continue
+   list.sort((a,b)=>a.axis-b.axis||(a.id<b.id?-1:1))
+   list.forEach((item,i)=>{
+    const fraction=Math.min(.85,Math.max(.15,.5+(i-(list.length-1)/2)*.22))
+    if(item.vertical)item.pin.y=(Math.round(item.box.y+item.box.h*fraction)-item.box.y)/item.box.h
+    else item.pin.x=(Math.round(item.box.x+item.box.w*fraction)-item.box.x)/item.box.w
+   })
+  }
+ }
  for(const e of edges)if(!e.source||!e.target||!byId.has(e.source)||!byId.has(e.target))fail('ROUTING_UNSUPPORTED_EDGE','避障路由需要有效业务端点')
  const affectedIds=new Set(edges.map(e=>e.id)),routes=new Map<string,RoutePoint[]>(),placed:LabelRect[]=[]
  for(const old of mainEntries(n).filter(e=>businessType(e)==='edge'&&!affectedIds.has(e.id))){const occupancy=existingOccupancy(n,old,byId);if(occupancy){routes.set(old.id,occupancy.points);if(occupancy.label)placed.push(occupancy.label)}}
@@ -263,16 +370,92 @@ export async function routeNativeEdges(n:NativeDocument,affected:NativeCell[]):P
  let solved:Record<string,RoutePoint[]>={}
  async function solveFixed(obstacles:RouteBox[],items:RouteEdge[]){const {Avoid,core}=await loadSupply(),releases:Array<()=>void>=[],tracked=Object.create(Avoid),result:Record<string,RoutePoint[]>={};tracked.Router=function(...args:any[]){const r=new Avoid.Router(...args),release=r.delete.bind(r);let done=false;r.delete=()=>{if(!done){done=true;release()}};releases.push(()=>r.delete());return r}
  // Fixed midpoint pins fan out into a shared tree stem. The supplied solver
- // rejects duplicate fixed-pin connectors in one transaction; solve each
- // derived branch separately against ALL node obstacles, without inventing paths.
- try{const ordinary=items.filter(edge=>!edge.sourceConstraint),branches=items.filter(edge=>edge.sourceConstraint);if(ordinary.length)Object.assign(result,core.computeRoutes(tracked,obstacles,ordinary,{shapeBufferDistance:16,idealNudgingDistance:36}));for(const edge of branches)Object.assign(result,core.computeRoutes(tracked,obstacles,[edge],{shapeBufferDistance:16,idealNudgingDistance:36}));return result}catch{fail('ROUTING_FAILED','固定libavoid求解失败，未退回可能穿框的路由')}finally{for(const release of releases)release()}}
+ // rejects duplicate fixed-pin connectors in one transaction, so batch only
+ // branches whose fixed pins are globally unique and solve the colliding rest
+ // separately. Batching matters: connectors solved in one transaction are
+ // nudged into distinct corridors, while separately solved branches know
+ // nothing about each other and overlap collinearly in opposite directions.
+ try{
+  const ordinary=items.filter(edge=>!edge.sourceConstraint),branches=items.filter(edge=>edge.sourceConstraint)
+  if(ordinary.length)Object.assign(result,core.computeRoutes(tracked,obstacles,ordinary,{shapeBufferDistance:16,idealNudgingDistance:36}))
+  const pinKey=(id:string,pin?:{x:number,y:number,dir:number})=>pin?id+':'+Math.round(pin.x*1e4)+':'+Math.round(pin.y*1e4)+':'+pin.dir:''
+  const usage=new Map<string,number>()
+  for(const edge of branches)for(const key of[pinKey(edge.source!,edge.sourceConstraint),pinKey(edge.target!,edge.targetConstraint)])usage.set(key,(usage.get(key)??0)+1)
+  const unique=new Set(branches.filter(edge=>[pinKey(edge.source!,edge.sourceConstraint),pinKey(edge.target!,edge.targetConstraint)].every(key=>usage.get(key)===1)))
+  const batchable=branches.filter(edge=>unique.has(edge)),singles=branches.filter(edge=>!unique.has(edge))
+  if(batchable.length)Object.assign(result,core.computeRoutes(tracked,obstacles,batchable,{shapeBufferDistance:16,idealNudgingDistance:36}))
+  for(const edge of singles)Object.assign(result,core.computeRoutes(tracked,obstacles,[edge],{shapeBufferDistance:16,idealNudgingDistance:36}))
+  return result
+ }catch{fail('ROUTING_FAILED','固定libavoid求解失败，未退回可能穿框的路由')}finally{for(const release of releases)release()}}
  if(regular.length)solved=await solveFixed(solverVertices,regular)
- for(const edge of regular)installRoute(edge,solved[edge.id],solverVertices)
+ for(const edge of regular){
+  try{installRoute(edge,solved[edge.id],solverVertices)}
+  catch(error){
+   // Category-directed technical pins can contradict the actual placement
+   // (e.g. a queue grouped inside the storage band instead of the top strip).
+   // The solver then answers a degenerate straight line. Retry this edge once
+   // with positional pins derived from the real displacement; the solver still
+   // owns every bend and the same orthogonal/collision validation applies.
+   if(kind!=='technical'||!edge.sourceConstraint||!(error instanceof Error)||!/^ROUTING_(FAILED|COLLISION):/.test(error.message))throw error
+   const s=byId.get(edge.source!)!,t=byId.get(edge.target!)!,dx=t.x+t.w/2-(s.x+s.w/2),dy=t.y+t.h/2-(s.y+s.h/2)
+   const pinAt=(b:RouteBox,x:number,y:number)=>({x:x===0||x===1?x:(Math.round(b.x+x*b.w)-b.x)/b.w,y:y===0||y===1?y:(Math.round(b.y+y*b.h)-b.y)/b.h,dir:x===0?4:x===1?8:y===0?1:2})
+   const sideways=Math.abs(dx)>=Math.abs(dy)
+   const outX=sideways?(dx>=0?1:0):.5,outY=sideways?0.5:(dy>=0?1:0),inX=sideways?(dx>=0?0:1):.5,inY=sideways?0.5:(dy>=0?0:1)
+   const fallback={...edge,sourceConstraint:pinAt(s,outX,outY),targetConstraint:pinAt(t,inX,inY),sourceJetty:24,targetJetty:24}
+   const retry=await solveFixed(solverVertices,[fallback])
+   solved[edge.id]=retry[edge.id]
+   installRoute(fallback,solved[edge.id],solverVertices)
+   edge.sourceConstraint=fallback.sourceConstraint;edge.targetConstraint=fallback.targetConstraint
+  }
+ }
+ // Freshly solved technical edges can still share a corridor collinearly with
+ // immutable existing routes in the opposite direction: those segments are not
+ // solver obstacles. Retry each offender with the observed shared portions
+ // blocked, shifting both pins along their sides so parallel tracks separate.
+ // Bounded like the swimlane refinement; the final gate still decides.
+ // The same collinear concealment appears in dataflow feedback channels and
+ // architecture band crossings, whose edges are pinned positionally or float
+ // freely. Unpinned offenders first receive the positional facing pins the
+ // technical contradiction fallback derives; nothing is written back unless a
+ // strictly better route is found.
+ if(['technical','architecture','dataflow'].includes(kind??''))for(const edge of regular){
+  if(loops.has(edge.id)||outer.has(edge.id)||!routes.get(edge.id))continue
+  if(!oppositeBlocks(routes,edge.id).length)continue
+  const s=byId.get(edge.source!)!,t=byId.get(edge.target!)!
+  let pinSource=edge.sourceConstraint,pinTarget=edge.targetConstraint
+  if(!pinSource||!pinTarget){
+   const displacementX=t.x+t.w/2-(s.x+s.w/2),displacementY=t.y+t.h/2-(s.y+s.h/2),sideways=Math.abs(displacementX)>=Math.abs(displacementY)
+   const pinAt=(b:RouteBox,x:number,y:number)=>({x:x===0||x===1?x:(Math.round(b.x+x*b.w)-b.x)/b.w,y:y===0||y===1?y:(Math.round(b.y+y*b.h)-b.y)/b.h,dir:x===0?4:x===1?8:y===0?1:2})
+   const outX=sideways?(displacementX>=0?1:0):.5,outY=sideways?0.5:(displacementY>=0?1:0),inX=sideways?(displacementX>=0?0:1):.5,inY=sideways?0.5:(displacementY>=0?0:1)
+   pinSource=pinAt(s,outX,outY);pinTarget=pinAt(t,inX,inY)
+  }
+  const shift=(box:RouteBox,pin:{x:number,y:number,dir:number},fraction:number)=>pin.dir<=2?{x:(Math.round(box.x+box.w*fraction)-box.x)/box.w,y:pin.y,dir:pin.dir}:{x:pin.x,y:(Math.round(box.y+box.h*fraction)-box.y)/box.h,dir:pin.dir}
+  let bestLen=routeScore(routes.get(edge.id)!,routes,edge.id).overlapLength,bestBends=solved[edge.id],bestPoints=routes.get(edge.id)!
+  for(const fraction of [.38,.62,.26,.74]){
+   if(!bestLen)break
+   const candidate={...edge,sourceConstraint:shift(s,pinSource,fraction),targetConstraint:shift(t,pinTarget,fraction),sourceJetty:24,targetJetty:24}
+   try{
+    const obstacles=[...solverVertices,...oppositeBlocks(routes,edge.id)]
+    const bends=(await solveFixed(obstacles,[candidate]))[edge.id]
+    installRoute(candidate,bends,solverVertices)
+    const points=routes.get(edge.id)!,length=routeScore(points,routes,edge.id).overlapLength
+    if(length<bestLen){bestLen=length;bestBends=bends;bestPoints=points;edge.sourceConstraint=candidate.sourceConstraint;edge.targetConstraint=candidate.targetConstraint}
+   }catch(error){if(!(error instanceof Error)||!/^ROUTING_(FAILED|COLLISION):/.test(error.message))throw error}
+  }
+  routes.set(edge.id,bestPoints);solved[edge.id]=bestBends
+ }
  const sidePin=(box:RouteBox,dir:number,fraction=.5)=>dir<=2
    ?{x:(Math.round(box.x+box.w*fraction)-box.x)/box.w,y:dir===2?1:0,dir}
    :{x:dir===8?1:0,y:(Math.round(box.y+box.h*fraction)-box.y)/box.h,dir}
  const fullSwimlane=swimlane&&!immutablePoints.length
- if(swimlane){
+ // On insertion the saved return paths are immutable. Check both directions:
+ // a new forward segment can hide a dashed return even when the arrows agree.
+ const savedReturns=new Map<string,RoutePoint[]>()
+ if(flow)for(const [id,points] of routes){
+  const entry=n.cells.get(id)
+  if(!affectedIds.has(id)&&entry&&isOuterReturn(n,entry,byId,horizontal))savedReturns.set(id,points)
+ }
+ if(swimlane||savedReturns.size){
   const handoffs=new Set<string>()
   if(fullSwimlane)for(const edge of regular){
    const s=byId.get(edge.source!)!,t=byId.get(edge.target!)!,a=center(s),b=center(t)
@@ -289,9 +472,12 @@ export async function routeNativeEdges(n:NativeDocument,affected:NativeCell[]):P
   }
   const ordered=regular.filter(edge=>!handoffs.has(edge.id)).sort((a,b)=>Number(swimReturns.has(a.id))-Number(swimReturns.has(b.id)))
   let attempts=0
-  for(const edge of [...ordered,...ordered]){
+  for(const edge of flow?ordered:[...ordered,...ordered]){
    const original=routes.get(edge.id)!,feedback=swimReturns.has(edge.id)
-   if(!fullSwimlane&&!feedback)continue
+   if(flow){
+    const conflict=routeScore(original,savedReturns,edge.id)
+    if(!conflict.shared&&!conflict.overlapLength)continue
+   }else if(!fullSwimlane&&!feedback&&!routeScore(original,routes,edge.id,swimBounds).overlapLength)continue
    let best=routeScore(original,routes,edge.id,swimBounds),bestRoute=original,bestBends=solved[edge.id]
    const source=byId.get(edge.source!)!,target=byId.get(edge.target!)!
    const a=center(source),b=center(target),opposite=[0,2,1,0,8,0,0,0,4]
@@ -300,7 +486,7 @@ export async function routeNativeEdges(n:NativeDocument,affected:NativeCell[]):P
    const directions=Math.abs(b.x-a.x)>Math.abs(b.y-a.y)?[x,y,opposite[y],opposite[x]]:[y,x,opposite[x],opposite[y]]
    const blocks=fullSwimlane&&best.crossings?crossingTracks(edge.id,original,routes,[source,target]):[]
    const obstacles=blocks.length?[...solverVertices,...blocks]:solverVertices
-   const alternatives=best.overlapLength||best.crossings||best.shared?[.5,.25,.75]:[.5]
+   const alternatives=!flow&&(best.overlapLength||best.crossings||best.shared)?[.5,.25,.75]:[.5]
    for(const fraction of alternatives)for(const from of directions)for(const incoming of directions){
     if(attempts>=Math.min(1800,ordered.length*62))break
     attempts++
@@ -309,6 +495,10 @@ export async function routeNativeEdges(n:NativeDocument,affected:NativeCell[]):P
      const bends=(await solveFixed(obstacles,[candidate]))[edge.id]
      installRoute(candidate,bends,solverVertices)
      const points=routes.get(edge.id)!,score=routeScore(points,routes,edge.id,swimBounds)
+     if(flow){
+      const conflict=routeScore(points,savedReturns,edge.id)
+      if(conflict.shared||conflict.overlapLength||score.overlapLength>best.overlapLength)continue
+     }
      if(score.cost<best.cost){best=score;bestRoute=points;bestBends=bends}
     }catch(error){if(!(error instanceof Error)||!/^ROUTING_(FAILED|COLLISION):/.test(error.message))throw error}
    }
@@ -362,6 +552,38 @@ export async function routeNativeEdges(n:NativeDocument,affected:NativeCell[]):P
     // find the free external channel; never invent waypoints or move boxes.
     const sameRow=s.y<t.y+t.h&&s.y+s.h>t.y,sameColumn=s.x<t.x+t.w&&s.x+s.w>t.x,outward=(b:RouteBox)=>sameRow?{x:(Math.round(b.x+b.w/2)-b.x)/b.w,y:1,dir:2}:{x:1,y:(Math.round(b.y+b.h/2)-b.y)/b.h,dir:8},rerouted=attr(entry.object,'fmKind')==='feedback'&&(sameRow||sameColumn)?{...edge,sourceConstraint:outward(s),targetConstraint:outward(t),sourceJetty:24,targetJetty:24}:edge
     const retry=await solveFixed(obstacles,[rerouted]);solved[entry.id]=retry[entry.id];installRoute(rerouted,retry[entry.id],obstacles);choice=labelSlot(n,entry,routes.get(entry.id)!,vertices,routes,placed)
+    if(!choice.rect&&!immutablePoints.length){
+     // Short facing channels inside one row/column often have no perpendicular
+     // room for the label at all: another edge's trunk bisects the only gap, or
+     // the gap is narrower than the label. Detouring through the free margin
+     // above/below (or beside) the neighbours creates a real channel. Try the
+     // two axis-perpendicular same-side pin pairs at staggered fractions; the
+     // solver still owns every bend, validation is unchanged, and a candidate
+     // is only accepted when it carries a legal label slot without reintroducing
+     // an opposite-direction overlap. Otherwise the explicit diagnosis stands.
+     // This escape is compile-only: with immutable human/manual routes present
+     // a blocked corridor is deliberate context, so the bounded rejection is
+     // the required answer rather than rerouting around human geometry.
+     const a=center(s),b=center(t),sideways=Math.abs(b.x-a.x)>=Math.abs(b.y-a.y),across=sideways?[1,2]:[4,8]
+     const beforeBends=solved[entry.id],beforePoints=routes.get(entry.id)!
+     let detourCost=Infinity,detourBends=beforeBends,detourPoints=beforePoints,detourSlot:ReturnType<typeof labelSlot>|undefined=undefined
+     for(const dir of across)for(const fraction of [.5,.35,.65]){
+      const candidate={...edge,sourceConstraint:sidePin(s,dir,fraction),targetConstraint:sidePin(t,dir,fraction),sourceJetty:24,targetJetty:24}
+      try{
+       const bends=(await solveFixed(obstacles,[candidate]))[edge.id]
+       installRoute(candidate,bends,obstacles)
+       const points=routes.get(entry.id)!,score=routeScore(points,routes,entry.id)
+       if(score.overlapLength||score.cost>=detourCost)continue
+       const slot=labelSlot(n,entry,points,vertices,routes,placed)
+       if(slot.rect){detourCost=score.cost;detourBends=bends;detourPoints=points;detourSlot=slot}
+      }catch(error){if(!(error instanceof Error)||!/^ROUTING_(FAILED|COLLISION):/.test(error.message))throw error}
+     }
+     // Rejected trials never leak into the saved route: only an accepted detour
+     // replaces the earlier retry, otherwise the original diagnosis path is
+     // exactly as before.
+     solved[entry.id]=detourSlot?detourBends:beforeBends;routes.set(entry.id,detourSlot?detourPoints:beforePoints)
+     if(detourSlot)choice=detourSlot
+    }
     if(fullSwimlane&&(!choice.rect||routeScore(routes.get(entry.id)!,routes,entry.id,swimBounds).overlapLength)){
      let bestCost=Infinity,bestBends=solved[entry.id],bestPoints=routes.get(entry.id)!,bestSlot=choice
      if(choice.rect)bestCost=routeScore(bestPoints,routes,entry.id,swimBounds).cost

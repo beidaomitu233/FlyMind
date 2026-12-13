@@ -5,10 +5,17 @@ import type {DrawioAppearance} from '../engine/drawio-host/appearance'
 import type {InsertTopicMode,TopicSelection} from '../engine/drawio-host/topic-editing'
 import {DrawioHostProtocolError,HOST_PREPARATION_TIMEOUT_MS,type HostPhase,type HostReady,type HostXML,type HostError,type HostSaveRequested} from '../engine/drawio-host/controller'
 import {OPEN_STAGES,hostPhaseStage} from './boot-stages'
+import {emitViewportOpenMetric} from './viewport-metrics'
 
 interface DocumentInput {sessionKey:string;initialXML:string;title?:string}
-interface Slot extends DocumentInput {engineKey:string;ready:boolean;warm?:boolean;failed?:boolean;phase?:HostPhase}
+interface Slot extends DocumentInput {engineKey:string;ready:boolean;warm?:boolean;failed?:boolean;phase?:HostPhase;deferInitialLoadMs?:number}
 type Host=InstanceType<typeof DrawioHost>
+const WARM_ENGINE_INITIAL_LOAD_DELAY_MS=5000
+// A warm engine only needs a valid tiny document to complete the public embed
+// handshake. Loading the current business diagram into the spare would duplicate
+// large XML parse work and memory without making that spare a correct cache for
+// a different target document.
+const warmPlaceholderXML=()=>'<mxfile><diagram id="warm"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><UserObject id="warm-title" label="FlyMind" fmDocumentId="warm-placeholder"><mxCell vertex="1" parent="1" style="fontFamily=Noto Sans CJK SC;fontSize=16;"><mxGeometry width="100" height="24" as="geometry"/></mxCell></UserObject></root></mxGraphModel></diagram></mxfile>'
 const props=defineProps<DocumentInput&{warmupKey?:string;loading?:boolean;layoutLoading?:boolean;layoutLoadingLabel?:string;appearance?:DrawioAppearance;collaboration?:boolean}>()
 const emit=defineEmits<{ready:[event:HostReady];xml:[event:HostXML];error:[event:HostError];saveRequested:[event:HostSaveRequested];historyRequested:[action:'undo'|'redo'];selectionChanged:[selection:TopicSelection]}>()
 const slots=shallowRef<Slot[]>(props.sessionKey?[{sessionKey:props.sessionKey,initialXML:props.initialXML,title:props.title,engineKey:props.sessionKey,ready:false}]:[])
@@ -23,26 +30,33 @@ function error(code:string,message:string){return new DrawioHostProtocolError(co
 function activeHost(){const slot=slots.value.find(slot=>slot.sessionKey===displayedKey.value),host=slot&&hosts.get(slot.engineKey);if(!host)throw error('NOT_READY','当前画布尚未就绪');return host}
 function isActive(key:string){return key===displayedKey.value&&key===props.sessionKey}
 function discardPrepared(){
+  const cancelledKey=pending.value?.key,cancelledEngineKey=waitingForEngine?.engineKey??(cancelledKey?slots.value.find(slot=>slot.sessionKey===cancelledKey)?.engineKey:undefined)
   waitingForEngine=undefined
-  if(pending.value){clearTimeout(pending.value.timer);pending.value.reject(error('PREPARATION_CANCELLED','已取消候选画布'));pending.value=undefined}
+  if(pending.value){clearTimeout(pending.value.timer);emitViewportOpenMetric({name:'prepare-cancelled',sessionKey:cancelledKey!,engineKey:cancelledEngineKey,slots:slots.value.length});pending.value.reject(error('PREPARATION_CANCELLED','已取消候选画布'));pending.value=undefined}
   preparing.value=false
   slots.value=slots.value.filter(slot=>slot.sessionKey===displayedKey.value||(slot.ready||slot.warm)&&!slot.failed)
 }
 let warmTimer:ReturnType<typeof setTimeout>|undefined
 function warmSpare(){
   clearTimeout(warmTimer)
+  // Keep the first second after activation for the user's diagram. A spare
+  // vendor engine boot is heavy enough to delay first text editing if it
+  // starts immediately behind the reveal.
   warmTimer=setTimeout(()=>{
     const active=slots.value.find(slot=>slot.sessionKey===displayedKey.value)
     if(disposed||preparing.value||slots.value.length!==1||!active?.ready||!active.initialXML.includes('fmDocumentId=')||/math\s*=\s*["']1["']/.test(active.initialXML))return
     const key=active.sessionKey+'-standby'
-    slots.value=[active,{...active,sessionKey:key,engineKey:key,ready:false,phase:'configure'}]
-  },200)
+    slots.value=[active,{sessionKey:key,engineKey:key,initialXML:warmPlaceholderXML(),title:'',ready:false,warm:true,phase:'configure',deferInitialLoadMs:WARM_ENGINE_INITIAL_LOAD_DELAY_MS}]
+    emitViewportOpenMetric({name:'warm-spare',sessionKey:key,engineKey:key,slots:slots.value.length,warm:true})
+  },1000)
 }
 function activate(key:string){
   const target=slots.value.find(slot=>slot.sessionKey===key&&slot.ready)
   if(!target)return false
+  if(displayedKey.value===key){preparing.value=false;return true}
   // Atomically reveal the prepared document; retain the old engine as one inert spare.
   displayedKey.value=key;preparing.value=false
+  emitViewportOpenMetric({name:'activate',sessionKey:key,engineKey:target.engineKey,slots:slots.value.length})
   void nextTick(()=>{if(!disposed&&isActive(key)){emit('ready',{sessionKey:key});warmSpare()}})
   return true
 }
@@ -55,12 +69,22 @@ function prepare(input:DocumentInput):Promise<void>{
   discardPrepared()
   preparing.value=true
   return new Promise((resolve,reject)=>{
-    const timer=setTimeout(()=>{if(pending.value?.key!==input.sessionKey)return;pending.value=undefined;preparing.value=false;slots.value=slots.value.filter(slot=>slot.sessionKey===displayedKey.value);reject(error('PREPARATION_TIMEOUT','目标画布准备超时，原画布已保留'))},HOST_PREPARATION_TIMEOUT_MS)
+    const timer=setTimeout(()=>{
+      if(pending.value?.key!==input.sessionKey)return
+      const engineKey=waitingForEngine?.input.sessionKey===input.sessionKey?waitingForEngine.engineKey:slots.value.find(slot=>slot.sessionKey===input.sessionKey)?.engineKey
+      if(waitingForEngine?.input.sessionKey===input.sessionKey)waitingForEngine=undefined
+      pending.value=undefined;preparing.value=false
+      emitViewportOpenMetric({name:'prepare-timeout',sessionKey:input.sessionKey,engineKey,slots:slots.value.length})
+      slots.value=slots.value.filter(slot=>slot.sessionKey===displayedKey.value||(slot.ready||slot.warm)&&!slot.failed)
+      reject(error('PREPARATION_TIMEOUT','目标画布准备超时，原画布已保留'))
+    },HOST_PREPARATION_TIMEOUT_MS)
     pending.value={key:input.sessionKey,resolve,reject,timer}
     const scope=(key:string)=>key.includes(':')?key.slice(0,key.lastIndexOf(':')):undefined
     const reusable=slots.value.find(slot=>slot.sessionKey!==displayedKey.value&&(slot.ready||slot.warm)&&scope(slot.sessionKey)&&scope(slot.sessionKey)===scope(input.sessionKey)&&slot.initialXML.includes('fmDocumentId=')&&input.initialXML.includes('fmDocumentId=')&&!/math\s*=\s*["']1["']/.test(slot.initialXML+input.initialXML))
-    if(reusable){if(reusable.ready)loadReusable(reusable,input);else waitingForEngine={engineKey:reusable.engineKey,input}}
+    let adopted=false
+    if(reusable){if(reusable.ready)loadReusable(reusable,input);else if(adoptBootingEngine(reusable,input))adopted=true;else waitingForEngine={engineKey:reusable.engineKey,input}}
     else slots.value=[...slots.value.filter(slot=>slot.sessionKey===displayedKey.value),{...input,engineKey:input.sessionKey,ready:false}]
+    emitViewportOpenMetric({name:'prepare-start',sessionKey:input.sessionKey,engineKey:reusable?.engineKey??input.sessionKey,reused:!!reusable,warm:!!reusable?.warm,...(adopted?{adopted}:{}),slots:slots.value.length})
   })
 }
 function loadReusable(slot:Slot,input:DocumentInput){
@@ -69,25 +93,41 @@ function loadReusable(slot:Slot,input:DocumentInput){
  slots.value=slots.value.map(item=>item.engineKey===slot.engineKey?{...input,engineKey:slot.engineKey,ready:false,phase:'load'}:item)
  void host.loadDocument(input).catch(cause=>failed({sessionKey:input.sessionKey,code:cause.code??'LOAD_FAILED',message:cause.message}))
 }
+function adoptBootingEngine(slot:Slot,input:DocumentInput){
+ const host=hosts.get(slot.engineKey)
+ if(!host?.adoptInitialDocument(input))return false
+ slots.value=slots.value.map(item=>item.engineKey===slot.engineKey?{...input,engineKey:slot.engineKey,ready:false,warm:slot.warm,phase:item.phase}:item)
+ return true
+}
 function ready(event:HostReady){
   const slot=slots.value.find(slot=>slot.sessionKey===event.sessionKey);if(!slot||disposed)return
+  emitViewportOpenMetric({name:'host-ready',sessionKey:event.sessionKey,engineKey:slot.engineKey,phase:'ready',warm:slot.warm,slots:slots.value.length})
   // DrawioHost emits ready only after the real native load and two paint frames.
   slots.value=slots.value.map(item=>item===slot?{...item,ready:true,failed:false}:item)
   if(waitingForEngine?.engineKey===slot.engineKey){const waiting=waitingForEngine;waitingForEngine=undefined;if(pending.value?.key===waiting.input.sessionKey){loadReusable(slot,waiting.input);return}}
   if(pending.value?.key===event.sessionKey){const request=pending.value;pending.value=undefined;preparing.value=false;clearTimeout(request.timer);request.resolve();if(props.sessionKey===event.sessionKey)activate(event.sessionKey)}
   else if(isActive(event.sessionKey)){emit('ready',event);warmSpare()}
+  else warmWelcomeSpare()
 }
 function failed(event:HostError){
   if(waitingForEngine&&slots.value.some(slot=>slot.sessionKey===event.sessionKey&&slot.engineKey===waitingForEngine?.engineKey)){const input=waitingForEngine.input;waitingForEngine=undefined;failed({...event,sessionKey:input.sessionKey});return}
+  const failedSlot=slots.value.find(slot=>slot.sessionKey===event.sessionKey)
+  emitViewportOpenMetric({name:'host-error',sessionKey:event.sessionKey,engineKey:failedSlot?.engineKey,slots:slots.value.length})
   if(event.sessionKey!==displayedKey.value){
     slots.value=slots.value.map(slot=>slot.sessionKey===event.sessionKey?{...slot,failed:true}:slot)
-    if(pending.value?.key===event.sessionKey){const request=pending.value;pending.value=undefined;clearTimeout(request.timer);slots.value=slots.value.filter(slot=>slot.sessionKey===displayedKey.value);preparing.value=false;request.reject(error(event.code,event.message))}
+    if(pending.value?.key===event.sessionKey){const request=pending.value;pending.value=undefined;clearTimeout(request.timer);slots.value=slots.value.filter(slot=>slot.sessionKey===displayedKey.value||(slot.ready||slot.warm)&&!slot.failed);preparing.value=false;request.reject(error(event.code,event.message));return}
+    // An inactive failed engine is never a safe reuse candidate. Drop it and
+    // replace the spare after the active document; do not disturb the open canvas.
+    slots.value=slots.value.filter(slot=>slot.sessionKey!==event.sessionKey)
+    if(slots.value.find(slot=>slot.sessionKey===displayedKey.value)?.ready)warmSpare()
     return
   }
   if(isActive(event.sessionKey)){slots.value=slots.value.map(slot=>slot.sessionKey===event.sessionKey?{...slot,failed:true}:slot);emit('error',event)}
 }
 function hostPhase(event:{sessionKey:string;phase:HostPhase}){
   if(disposed)return
+  const slot=slots.value.find(slot=>slot.sessionKey===event.sessionKey)
+  if(slot)emitViewportOpenMetric({name:'host-phase',sessionKey:event.sessionKey,engineKey:slot.engineKey,phase:event.phase,warm:slot.warm,slots:slots.value.length})
   slots.value=slots.value.map(slot=>slot.sessionKey===event.sessionKey?{...slot,phase:event.phase}:slot)
 }
 // Slot whose open pipeline the overlay should narrate: the pending target,
@@ -111,10 +151,22 @@ watch(bootStage,stage=>{
   clearTimeout(slowTimer);slowTimer=undefined;engineSlow.value=false
   if(stage===1&&!disposed)slowTimer=setTimeout(()=>{if(bootStage.value===1)engineSlow.value=true},7000)
 })
+function warmWelcomeSpare(){
+ if(disposed||displayedKey.value||pending.value||waitingForEngine||slots.value.length!==1)return
+ const first=slots.value[0]
+ if(!first?.warm||!first.ready||!first.sessionKey.endsWith(':welcome-warm-1'))return
+ const key=first.sessionKey.replace(/-1$/,'-2')
+ // Chain the second welcome engine only after the first is reusable. Starting
+ // both vendor engines together doubles parse/compile work in their shared
+ // renderer process and delays an immediate cold click.
+ slots.value=[first,{sessionKey:key,engineKey:key,initialXML:first.initialXML,title:'',ready:false,warm:true,deferInitialLoadMs:WARM_ENGINE_INITIAL_LOAD_DELAY_MS}]
+ emitViewportOpenMetric({name:'initial-warmup-spare',sessionKey:key,engineKey:key,slots:slots.value.length,warm:true})
+}
 watch(()=>props.warmupKey,key=>{
  if(!key||disposed||displayedKey.value||slots.value.length)return
- const sessionKey=key+':welcome-warm',initialXML='<mxfile><diagram id="warm"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><UserObject id="warm-title" label="FlyMind" fmDocumentId="warm-placeholder"><mxCell vertex="1" parent="1" style="fontFamily=Noto Sans CJK SC;fontSize=16;"><mxGeometry width="100" height="24" as="geometry"/></mxCell></UserObject></root></mxGraphModel></diagram></mxfile>'
- slots.value=[1,2].map(index=>({sessionKey:sessionKey+'-'+index,engineKey:sessionKey+'-'+index,initialXML,title:'',ready:false,warm:true}))
+ const sessionKey=key+':welcome-warm',initialXML=warmPlaceholderXML()
+ slots.value=[{sessionKey:sessionKey+'-1',engineKey:sessionKey+'-1',initialXML,title:'',ready:false,warm:true,deferInitialLoadMs:WARM_ENGINE_INITIAL_LOAD_DELAY_MS}]
+ emitViewportOpenMetric({name:'initial-warmup',sessionKey:sessionKey+'-1',engineKey:sessionKey+'-1',slots:1,warm:true})
 },{immediate:true})
 watch(()=>props.sessionKey,key=>{
   if(!key){discardPrepared();slots.value=[];displayedKey.value='';return}
@@ -139,7 +191,7 @@ defineExpose({prepare,discardPrepared,insertTopic:(mode:InsertTopicMode)=>active
   <div class="drawio-viewport" :data-appearance="appearance??'light'" :aria-busy="covering||layoutLoading">
     <slot v-if="!displayedKey&&!covering" />
     <div v-for="slot in slots" :key="slot.engineKey" class="drawio-viewport-slot" :class="{'drawio-viewport-active':slot.sessionKey===displayedKey}" :inert="slot.sessionKey!==displayedKey||covering||layoutLoading" :aria-hidden="slot.sessionKey!==displayedKey">
-      <DrawioHost :ref="value=>{if(value)hosts.set(slot.engineKey,value as Host);else hosts.delete(slot.engineKey)}" :appearance="appearance??'light'" :collaboration="props.collaboration" :session-key="slot.sessionKey" :initial-x-m-l="slot.initialXML" :title="slot.title" @ready="ready" @error="failed" @phase="hostPhase" @history-requested="action=>{if(isActive(slot.sessionKey))emit('historyRequested',action)}" @selection-changed="selection=>{if(isActive(slot.sessionKey))emit('selectionChanged',selection)}" @xml="(event:HostXML)=>{if(isActive(event.sessionKey))emit('xml',event)}" @save-requested="(event:HostSaveRequested)=>{if(isActive(event.sessionKey))emit('saveRequested',event)}" />
+      <DrawioHost :ref="value=>{if(value)hosts.set(slot.engineKey,value as Host);else hosts.delete(slot.engineKey)}" :appearance="appearance??'light'" :collaboration="props.collaboration" :defer-initial-load-ms="slot.deferInitialLoadMs" :session-key="slot.sessionKey" :initial-x-m-l="slot.initialXML" :title="slot.title" @ready="ready" @error="failed" @phase="hostPhase" @history-requested="action=>{if(isActive(slot.sessionKey))emit('historyRequested',action)}" @selection-changed="selection=>{if(isActive(slot.sessionKey))emit('selectionChanged',selection)}" @xml="(event:HostXML)=>{if(isActive(event.sessionKey))emit('xml',event)}" @save-requested="(event:HostSaveRequested)=>{if(isActive(event.sessionKey))emit('saveRequested',event)}" />
     </div>
     <div class="drawio-viewport-loader" :class="{'drawio-viewport-loading':covering}" :aria-hidden="!covering" role="status" :aria-label="covering?`正在打开图形：${bootLabel}`:'加载中'">
       <div class="drawio-viewport-boot" aria-live="polite" aria-atomic="true">

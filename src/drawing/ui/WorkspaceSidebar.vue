@@ -1,10 +1,10 @@
 <template>
   <aside class="studio-sidebar workspace-sidebar" :style="{width:width+'px'}" @dragover.prevent @drop.prevent="drop($event,null)">
-    <header class="workspace-header"><button v-if="adapter" class="workspace-brand" aria-label="返回工作台" @click="emit('home')"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="7" fill="#6259dd"/><path d="M7 17V7h11M7 12h8M15 12v5" stroke="white" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><strong>FlyMind</strong></button><div v-else class="workspace-brand"><strong>FlyMind</strong></div><button class="studio-icon" aria-label="搜索图形" title="搜索（Ctrl+K）" @click="showSearch"><Icon name="search" :size="16"/></button><button class="studio-icon" aria-label="新建图形" title="新建图形" :disabled="props.readOnly||!props.available||!!studio.pending" @click="emit('new',currentGroup)"><Icon name="plus" :size="18"/></button></header>
+    <header class="workspace-header"><button v-if="adapter" class="workspace-brand" aria-label="返回工作台" @click="emit('home')"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="7" fill="#6259dd"/><path d="M7 17V7h11M7 12h8M15 12v5" stroke="white" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><strong>FlyMind</strong></button><div v-else class="workspace-brand"><strong>FlyMind</strong></div><button ref="searchTrigger" class="studio-icon" aria-label="搜索图形" title="搜索（Ctrl+K 或 /）" @click="showSearch"><Icon name="search" :size="16"/></button><button class="studio-icon" aria-label="新建图形" title="新建图形" :disabled="props.readOnly||!props.available||!!studio.pending" @click="emit('new',currentGroup)"><Icon name="plus" :size="18"/></button></header>
     <slot name="workspace"/>
-    <div v-if="searchOpen" class="workspace-search"><Icon name="search" :size="14"/><input ref="searchField" v-model="search" placeholder="搜索图形" aria-label="搜索图形"/><button class="studio-icon" aria-label="关闭搜索" @click="closeSearch"><Icon name="close" :size="13"/></button></div>
-    <div class="workspace-section-heading"><span>图形</span><div class="workspace-section-actions"><button v-if="!props.readOnly" class="studio-icon" aria-label="导入到列表" title="导入到列表" @click="emit('import',null)"><Icon name="import" :size="15"/></button><button v-if="props.showGroupCreation&&!props.readOnly" ref="newGroupTrigger" class="studio-icon" :aria-label="newGroup?'收起新建分组':'新建分组'" :title="newGroup?'取消新建分组':'新建分组'" :disabled="!studio.shared||!!studio.pending" @click="newGroup?cancelNewGroup():beginGroup()"><Icon :name="newGroup?'close':'folder-plus'" :size="16"/></button><button class="studio-icon workspace-menu-trigger" aria-label="图形排序" title="排序" @click.stop="openMenu('workspace','',$event)"><Icon name="more" :size="16"/></button></div></div>
-    <div class="workspace-tree" :class="{dragging}" role="tree" aria-label="图形工作区">
+    <div v-if="searchOpen" ref="searchBox" class="workspace-search"><Icon name="search" :size="14"/><input ref="searchField" v-model="search" placeholder="搜索图形" aria-label="搜索图形"/><button class="studio-icon" aria-label="关闭搜索" @click="closeSearch"><Icon name="close" :size="13"/></button></div>
+    <div class="workspace-section-heading"><span>图形</span><div class="workspace-section-actions"><button v-if="!props.readOnly" class="studio-icon" aria-label="导入到列表" title="导入到列表" @click="emit('import',null)"><Icon name="import" :size="15"/></button><button v-if="props.showGroupCreation&&!props.readOnly" ref="newGroupTrigger" class="studio-icon" :aria-label="newGroup?'收起新建分组':'新建分组'" :title="newGroup?'取消新建分组':'新建分组（Ctrl+Alt+G）'" :disabled="!studio.shared||!!studio.pending" @click="newGroup?cancelNewGroup():beginGroup()"><Icon :name="newGroup?'close':'folder-plus'" :size="16"/></button><button class="studio-icon workspace-menu-trigger" aria-label="图形排序" title="排序" @click.stop="openMenu('workspace','',$event)"><Icon name="more" :size="16"/></button></div></div>
+    <div class="workspace-tree" :class="{dragging}" role="group" aria-label="图形工作区">
       <form v-if="newGroup" ref="groupForm" class="workspace-inline" @submit.prevent="createGroup" @keydown.esc.prevent.stop="cancelNewGroup()"><Icon name="folder" :size="16"/><input ref="groupField" v-model="groupName" aria-label="新分组名称" placeholder="分组名称" maxlength="80"/><button type="submit" class="studio-icon" aria-label="保存分组" :disabled="!groupName.trim()||!!studio.pending"><Icon name="check" :size="15"/></button><button type="button" class="studio-icon" aria-label="取消新建分组" title="取消（Esc）" :disabled="!!studio.pending" @click="cancelNewGroup()"><Icon name="close" :size="15"/></button></form>
       <template v-if="!query">
         <section v-for="n in groupTree" :key="n.g.id" class="workspace-group" :data-workspace-group="n.g.id" :style="{marginLeft:(n.depth-1)*16+'px'}">
@@ -14,25 +14,25 @@
             <div v-if="!props.readOnly&&!(renaming?.type==='group'&&renaming.id===n.g.id)" class="workspace-folder-actions"><button v-if="n.depth<MAX_GROUP_DEPTH" class="studio-icon" :aria-label="`在分组 ${n.g.name} 新建子分组`" title="新建子分组" :disabled="!!studio.pending" @click.stop="beginGroup(n.g.id)"><Icon name="folder-plus" :size="14"/></button><button class="studio-icon" :aria-label="`导入到分组 ${n.g.name}`" title="导入到此分组" @click.stop="emit('import',n.g.id)"><Icon name="import" :size="14"/></button><button class="studio-icon" :aria-label="`在分组 ${n.g.name} 新建图形`" title="在此分组新建" @click.stop="emit('new',n.g.id)"><Icon name="plus" :size="15"/></button><button class="studio-icon workspace-menu-trigger" :aria-label="`分组操作 ${n.g.name}`" @click.stop="openMenu('group',n.g.id,$event)"><Icon name="more" :size="16"/></button></div>
           </div>
           <form v-if="newGroup&&newGroupParent===n.g.id" class="workspace-inline" @submit.prevent="createGroup" @keydown.esc.prevent.stop="cancelNewGroup()"><Icon name="folder" :size="15"/><input ref="groupField" v-model="groupName" :aria-label="`${n.g.name} 的子分组名称`" placeholder="子分组名称" maxlength="80"/><button type="submit" class="studio-icon" aria-label="保存子分组" :disabled="!groupName.trim()||!!studio.pending"><Icon name="check" :size="15"/></button><button type="button" class="studio-icon" aria-label="取消新建子分组" title="取消（Esc）" :disabled="!!studio.pending" @click="cancelNewGroup()"><Icon name="close" :size="15"/></button></form>
-          <div v-if="expanded.includes(n.g.id)" class="workspace-group-files" role="group" :aria-label="n.g.name+'中的图形'" @dragover.prevent.stop="dropGroup=n.g.id" @drop.prevent.stop="drop($event,n.g.id)">
+          <div v-if="expanded.includes(n.g.id)" class="workspace-group-files" role="list" :aria-label="n.g.name+'中的图形'" @dragover.prevent.stop="dropGroup=n.g.id" @drop.prevent.stop="drop($event,n.g.id)">
             <WorkspaceFileRow v-for="d in groupFiles(n.g.id)" :key="d.id" v-bind="fileProps(d)" v-on="fileEvents"/>
             <button v-if="!showAll.includes(n.g.id)&&allGroupFiles(n.g.id).length>5" class="workspace-show-more" @click="showAll.push(n.g.id)">展开其余 {{allGroupFiles(n.g.id).length-5}} 项</button>
           </div>
         </section>
-        <div class="workspace-root-files" :class="{drop:dropGroup==='root',separated:studio.workspaceGroups.length}" role="group" aria-label="未分组图形" @dragover.prevent.stop="dropGroup='root'" @dragleave="dropGroup=''" @drop.prevent.stop="drop($event,null)"><WorkspaceFileRow v-for="d in rootFiles" :key="d.id" v-bind="fileProps(d)" v-on="fileEvents"/><span v-if="dragging" class="workspace-drop-hint">移出分组</span></div>
+        <div class="workspace-root-files" :class="{drop:dropGroup==='root',separated:studio.workspaceGroups.length}" role="list" aria-label="未分组图形" @dragover.prevent.stop="dropGroup='root'" @dragleave="dropGroup=''" @drop.prevent.stop="drop($event,null)"><WorkspaceFileRow v-for="d in rootFiles" :key="d.id" v-bind="fileProps(d)" v-on="fileEvents"/><span v-if="dragging" class="workspace-drop-hint">移出分组</span></div>
       </template>
-      <template v-else><WorkspaceFileRow v-for="d in searchResults" :key="d.id" v-bind="fileProps(d)" v-on="fileEvents"/><p v-if="!searchResults.length" class="workspace-empty">没有找到图形</p></template>
+      <template v-else><div role="list" aria-label="搜索到的图形"><WorkspaceFileRow v-for="d in searchResults" :key="d.id" v-bind="fileProps(d)" v-on="fileEvents"/></div><p v-if="!searchResults.length" class="workspace-empty">没有找到图形</p></template>
     </div>
     <footer class="workspace-footer"><button v-if="props.adapter" @click="emit('activity')"><Icon name="files" :size="15"/>操作记录</button><button v-if="props.backupEnabled" :disabled="!studio.shared" @click="emit('backup')"><Icon name="export" :size="15"/>备份工作区</button><button @click="trashOpen=true"><Icon name="trash" :size="15"/>回收站</button><button v-if="studio.recoveries.length" @click="emit('recoveries')"><Icon name="restore" :size="15"/>待恢复内容</button><button v-if="!props.adapter" @click="emit('help')"><Icon name="book" :size="15"/>绘图说明</button></footer>
     <slot name="sidebar-footer"/>
-    <div class="workspace-resizer" aria-label="调整侧栏宽度" @pointerdown="resizeSidebar"/>
-    <div v-if="menu" class="workspace-popup" role="menu" :style="{left:menu.x+'px',top:menu.y+'px'}">
+    <div class="workspace-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="调整侧栏宽度，左右方向键调整" aria-valuemin="240" aria-valuemax="420" :aria-valuenow="width" @pointerdown="resizeSidebar" @keydown="resizeKeydown"/>
+    <div v-if="menu" ref="menuPopup" class="workspace-popup" role="menu" :style="{left:menu.x+'px',top:menu.y+'px'}" @keydown="menuKeydown">
       <template v-if="menu.type==='workspace'"><button role="menuitemradio" :aria-checked="sortBy==='updated'" @click="sort('updated')">按修改时间<Icon v-if="sortBy==='updated'" name="check" :size="14"/></button><button role="menuitemradio" :aria-checked="sortBy==='created'" @click="sort('created')">按创建时间<Icon v-if="sortBy==='created'" name="check" :size="14"/></button></template>
       <template v-else-if="menu.type==='file'&&menuFile"><button v-if="props.adapter" @click="emit('activity',menuFile.id);menu=null">操作记录</button><button @click="rename('file',menuFile.id,menuFile.title)"><Icon name="edit" :size="15"/>重命名</button><button @click="duplicateFile(menuFile.id)"><Icon name="copy" :size="15"/>创建副本</button><label>移至分组<select aria-label="移动图形到分组" :value="studio.assignments[menuFile.id]||''" @change="move(menuFile.id,($event.target as HTMLSelectElement).value||null)"><option value="">未分组</option><option v-for="n in groupTree" :key="n.g.id" :value="n.g.id">{{'　'.repeat(n.depth-1)+n.g.name}}</option></select></label><hr/><button class="danger" @click="remove(menuFile.id)"><Icon name="trash" :size="15"/>移入回收站</button></template>
       <template v-else-if="menuGroup"><button @click="emit('new',menuGroup.id);menu=null"><Icon name="plus" :size="15"/>新建图形</button><button v-if="groupDepth(menuGroup.id)<MAX_GROUP_DEPTH" @click="beginGroup(menuGroup.id)"><Icon name="folder-plus" :size="15"/>新建子分组</button><button @click="emit('import',menuGroup.id);menu=null"><Icon name="import" :size="15"/>导入图形</button><button @click="rename('group',menuGroup.id,menuGroup.name)"><Icon name="edit" :size="15"/>重命名</button><label v-if="studio.moveWorkspaceGroup">移至<select :aria-label="`移动分组 ${menuGroup.name}`" :value="menuGroup.parentId||''" @change="moveGroup(menuGroup.id,($event.target as HTMLSelectElement).value||null)"><option value="">顶层</option><option v-for="g in groupMoveTargets(menuGroup.id)" :key="g.id" :value="g.id">{{groupTreeLabel(g.id)}}</option></select></label><hr/><button class="danger" @click="deleteGroup(menuGroup.id)"><Icon name="trash" :size="15"/>删除分组</button></template>
     </div>
+  <div v-if="trashOpen" class="studio-overlay" @click.self="trashOpen=false"><section ref="trashPanel" class="studio-dialog workspace-trash-dialog" role="dialog" aria-modal="true" aria-label="回收站"><header class="studio-dialog-heading"><h2>回收站</h2><button class="studio-icon" aria-label="关闭回收站" @click="trashOpen=false"><Icon name="close"/></button></header><input v-model="trashSearch" class="studio-search" aria-label="搜索回收站" placeholder="搜索已删除图形"/><div class="workspace-trash-list"><div v-for="item in deletedFiles" :key="item.id" class="workspace-trash-row"><Icon :name="item.kind||'code'" :size="19"/><div><strong>{{item.title}}</strong><small>删除于 {{date(item.deletedAt)}}</small></div><button class="studio-secondary" :aria-label="`恢复 ${item.title}`" :disabled="props.readOnly||!!studio.pending" @click="studio.restoreDeleted(item)">恢复</button><button class="studio-icon danger" :aria-label="`永久删除 ${item.title}`" :disabled="!!studio.pending" @click="purge(item)"><Icon name="trash" :size="16"/></button></div><p v-if="!deletedFiles.length" class="workspace-empty">{{trashSearch?'没有匹配的图形':'回收站为空'}}</p></div><p v-if="studio.storageError" class="studio-data-error" role="alert">{{studio.storageError}}</p></section></div>
   </aside>
-  <div v-if="trashOpen" class="studio-overlay" @click.self="trashOpen=false"><section class="studio-dialog workspace-trash-dialog" role="dialog" aria-modal="true" aria-label="回收站"><header class="studio-dialog-heading"><h2>回收站</h2><button class="studio-icon" aria-label="关闭回收站" @click="trashOpen=false"><Icon name="close"/></button></header><input v-model="trashSearch" class="studio-search" aria-label="搜索回收站" placeholder="搜索已删除图形"/><div class="workspace-trash-list"><div v-for="item in deletedFiles" :key="item.id" class="workspace-trash-row"><Icon :name="item.kind||'code'" :size="19"/><div><strong>{{item.title}}</strong><small>删除于 {{date(item.deletedAt)}}</small></div><button class="studio-secondary" :aria-label="`恢复 ${item.title}`" :disabled="props.readOnly||!!studio.pending" @click="studio.restoreDeleted(item)">恢复</button><button class="studio-icon danger" :aria-label="`永久删除 ${item.title}`" :disabled="!!studio.pending" @click="purge(item)"><Icon name="trash" :size="16"/></button></div><p v-if="!deletedFiles.length" class="workspace-empty">{{trashSearch?'没有匹配的图形':'回收站为空'}}</p></div><p v-if="studio.storageError" class="studio-data-error" role="alert">{{studio.storageError}}</p></section></div>
 </template>
 <script setup lang="ts">
 import {ref,computed,watch,nextTick,onMounted,onUnmounted} from 'vue'
@@ -43,6 +43,7 @@ import type {SidebarAdapter,SidebarFile} from '../services/sidebar-adapter'
 import type {TrashItem} from '../services/workspace-types'
 import WorkspaceFileRow from './WorkspaceFileRow.vue'
 import Icon from './Icon.vue'
+import {useDialogFocus,isEditableTarget,isInsideDialog,isKeyboardClick,nextCyclicIndex,clampedMenuPosition,hasOpenStudioDialog} from './use-dialog-focus'
 const props=withDefaults(defineProps<{adapter?:SidebarAdapter;backupEnabled?:boolean;showGroupCreation?:boolean;readOnly?:boolean;available?:boolean}>(),{available:true,backupEnabled:true,showGroupCreation:false})
 const studio=(props.adapter??useStudio()) as unknown as SidebarAdapter,emit=defineEmits<{(e:'home'):void;(e:'new',group:string|null):void;(e:'import',group?:string|null):void;(e:'file-drop',event:DragEvent,group:string|null):void;(e:'activity',id?:string):void;(e:'backup'):void;(e:'help'):void;(e:'recoveries'):void}>()
 function storedGroups(){try{const value=JSON.parse(localStorage.getItem('flymind-expanded-groups')||'[]');return Array.isArray(value)?value.filter(v=>typeof v==='string'):[]}catch{return []}}
@@ -68,12 +69,61 @@ function fileProps(d:SidebarFile){return {document:d,active:d.id===studio.active
 const fileEvents={open:(id:string)=>{currentGroup.value=studio.assignments[id]||null;studio.open(id)},rename:(id:string,title:string)=>rename('file',id,title),menu:(id:string,e:MouseEvent)=>openMenu('file',id,e),updateRename:(value:string)=>{if(renaming.value)renaming.value.name=value},finishRename:()=>finishRename(),cancelRename:()=>{renaming.value=null},dragStart:()=>{dragging.value=true},dragEnd:()=>{dragging.value=false;dropGroup.value=''}}
 function date(time?:number){return time?new Date(time).toLocaleString('zh-CN',{hour12:false}):'—'}
 function toggleGroup(id:string){currentGroup.value=id;expanded.value=expanded.value.includes(id)?expanded.value.filter(g=>g!==id):[...expanded.value,id]}
+// Keyboard experience (TASK-020): closing search returns focus to the search
+// trigger button, and popup menus anchor/focus differently for keyboard clicks.
+const searchTrigger=ref<HTMLButtonElement>(),searchBox=ref<HTMLElement>()
 function showSearch(){searchOpen.value=true;nextTick(()=>searchField.value?.focus())}
-function closeSearch(){search.value='';searchOpen.value=false}
-function sort(value:string){sortBy.value=value;localStorage.setItem('flymind-list-sort',value);menu.value=null}
-function beginGroup(parent:string|null=null){menu.value=null;newGroupParent.value=parent;groupName.value='';newGroup.value=true;if(parent&&!expanded.value.includes(parent))expanded.value.push(parent);nextTick(()=>groupField.value?.focus())}
-function cancelNewGroup(restoreFocus=true){if(studio.pending)return;newGroup.value=false;newGroupParent.value=null;groupName.value='';if(restoreFocus)void nextTick(()=>newGroupTrigger.value?.focus())}
-function openMenu(type:'file'|'group'|'workspace',id:string,e:MouseEvent){if(props.readOnly&&type!=='workspace')return;menu.value={type,id,x:Math.max(8,Math.min(e.clientX,window.innerWidth-220)),y:Math.max(8,Math.min(e.clientY+8,window.innerHeight-295))}}
+function closeSearch(){
+  if(!searchOpen.value)return
+  const inside=!!searchBox.value&&document.activeElement instanceof Node&&searchBox.value.contains(document.activeElement)
+  search.value='';searchOpen.value=false
+  // Focus is only moved when it was inside the search box that just closed;
+  // users who already clicked elsewhere keep their focus.
+  if(inside)void nextTick(()=>{if(searchTrigger.value?.isConnected)searchTrigger.value.focus()})
+}
+function sort(value:string){sortBy.value=value;localStorage.setItem('flymind-list-sort',value);menu.value=null;menuInvoker=undefined}
+let groupInvoker:HTMLElement|undefined
+function beginGroup(parent:string|null=null){menu.value=null;menuInvoker=undefined;groupInvoker=document.activeElement instanceof HTMLElement?document.activeElement:undefined;newGroupParent.value=parent;groupName.value='';newGroup.value=true;if(parent&&!expanded.value.includes(parent))expanded.value.push(parent);nextTick(()=>groupField.value?.focus())}
+function cancelNewGroup(restoreFocus=true){
+  if(studio.pending)return
+  newGroup.value=false;newGroupParent.value=null;groupName.value=''
+  const invoker=groupInvoker;groupInvoker=undefined
+  if(!restoreFocus)return
+  const target=invoker?.isConnected?invoker:newGroupTrigger.value
+  if(target?.isConnected)void nextTick(()=>target.focus())
+}
+let menuInvoker:HTMLElement|undefined
+const menuPopup=ref<HTMLElement>()
+function closeMenuRestore(){
+  const invoker=menuInvoker,popup=menuPopup.value
+  menu.value=null;menuInvoker=undefined
+  if(invoker?.isConnected&&popup&&document.activeElement instanceof Node&&popup.contains(document.activeElement))invoker.focus()
+}
+function menuKeydown(e:KeyboardEvent){
+  if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeMenuRestore();return}
+  if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return
+  if(e.target instanceof HTMLSelectElement)return
+  const items=[...menuPopup.value?.querySelectorAll<HTMLElement>('button:not([disabled]),select')??[]]
+  if(!items.length)return
+  e.preventDefault()
+  const current=items.indexOf(document.activeElement as HTMLElement)
+  if(e.key==='Home')items[0]?.focus()
+  else if(e.key==='End')items.at(-1)?.focus()
+  else items[nextCyclicIndex(items.length,current,e.key==='ArrowDown'?1:-1)]?.focus()
+}
+function openMenu(type:'file'|'group'|'workspace',id:string,e:MouseEvent){
+  if(props.readOnly&&type!=='workspace')return
+  const keyboard=isKeyboardClick(e)
+  // Keyboard-activated clicks carry no pointer coordinates; anchor the popup
+  // to the invoking button instead of the screen corner. Mouse positioning is unchanged.
+  let invoker=e.currentTarget instanceof HTMLElement?e.currentTarget:undefined
+  if(e.target instanceof Element){const button=e.target.closest('button');if(button instanceof HTMLElement)invoker=button}
+  let x=e.clientX,y=e.clientY+8
+  if(keyboard&&invoker){const rect=invoker.getBoundingClientRect();x=rect.left;y=rect.bottom+6}
+  menu.value={type,id,...clampedMenuPosition(x,y,window.innerWidth,window.innerHeight)}
+  menuInvoker=invoker
+  if(keyboard)void nextTick(()=>{menuPopup.value?.querySelector<HTMLElement>('button:not([disabled]),select')?.focus()})
+}
 function rename(type:'file'|'group',id:string,name:string){if(props.readOnly)return;renaming.value={type,id,name};menu.value=null;nextTick(()=>document.querySelector<HTMLInputElement>('.workspace-rename')?.select())}
 async function finishRename(){const item=renaming.value;if(!item)return;renaming.value=null;if(!item.name.trim())return;if(item.type==='file')studio.renameDocument(item.id,item.name.trim());else await studio.renameWorkspaceGroup(item.id,item.name.trim())}
 async function createGroup(){if(!groupName.value.trim())return;const name=groupName.value.trim(),parent=newGroupParent.value;await studio.createWorkspaceGroup(name,parent);if(!studio.storageError){newGroup.value=false;newGroupParent.value=null;groupName.value='';const group=studio.workspaceGroups.find(g=>g.name===name);if(group){currentGroup.value=group.id;if(!expanded.value.includes(group.id))expanded.value.push(group.id)}}}
@@ -86,8 +136,40 @@ function drop(e:DragEvent,group:string|null){dropGroup.value='';dragging.value=f
 function purge(item:SidebarAdapter['trash'][number]){if(window.confirm(`永久删除“${item.title}”？此操作无法从回收站恢复。`))studio.purgeDeleted(item)}
 let stopResize:(()=>void)|undefined
 function resizeSidebar(e:PointerEvent){e.preventDefault();const x=e.clientX,start=width.value,move=(p:PointerEvent)=>{width.value=Math.max(240,Math.min(420,start+p.clientX-x))},up=()=>{localStorage.setItem('flymind-sidebar-width',String(width.value));window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);stopResize=undefined};stopResize?.();stopResize=up;window.addEventListener('pointermove',move);window.addEventListener('pointerup',up)}
-function outside(e:PointerEvent){if(!(e.target instanceof Element))return;if(!e.target.closest('.workspace-popup,.workspace-menu-trigger'))menu.value=null;if(newGroup.value&&!groupForm.value?.contains(e.target)&&!newGroupTrigger.value?.contains(e.target))cancelNewGroup(false)}
-function shortcut(e:KeyboardEvent){if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();showSearch()}if(e.key==='Escape'){menu.value=null;trashOpen.value=false;closeSearch();if(newGroup.value)cancelNewGroup()}}
+function outside(e:PointerEvent){if(!(e.target instanceof Element))return;if(!e.target.closest('.workspace-popup,.workspace-menu-trigger')){menu.value=null;menuInvoker=undefined}if(newGroup.value&&!groupForm.value?.contains(e.target)&&!newGroupTrigger.value?.contains(e.target))cancelNewGroup(false)}
+function shortcut(e:KeyboardEvent){
+  const key=e.key.toLowerCase()
+  // Ctrl+K must not steal focus out of text entry unless already typing in the search field.
+  if((e.ctrlKey||e.metaKey)&&key==='k'&&!e.altKey){
+    if(isEditableTarget(e.target)&&e.target!==searchField.value)return
+    e.preventDefault();showSearch();return
+  }
+  // Ctrl+Alt+G starts inline group creation with the same guards as the visible button.
+  if((e.ctrlKey||e.metaKey)&&e.altKey&&key==='g'){
+    if(props.readOnly||!props.showGroupCreation||newGroup.value||!studio.shared||!!studio.pending)return
+    if(isEditableTarget(e.target)||isInsideDialog(e.target)||hasOpenStudioDialog(document))return
+    e.preventDefault();beginGroup();return
+  }
+  // '/' opens search only when not typing and no dialog is open.
+  if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
+    if(isEditableTarget(e.target)||isInsideDialog(e.target)||hasOpenStudioDialog(document))return
+    e.preventDefault();showSearch();return
+  }
+  if(e.key==='Escape'){
+    if(menu.value)closeMenuRestore()
+    trashOpen.value=false
+    closeSearch()
+    if(newGroup.value)cancelNewGroup()
+  }
+}
+const trashPanel=ref<HTMLElement>()
+useDialogFocus(trashOpen,trashPanel,{onEscape:()=>{trashOpen.value=false}})
+function resizeKeydown(e:KeyboardEvent){
+  if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return
+  e.preventDefault()
+  width.value=Math.max(240,Math.min(420,width.value+(e.key==='ArrowRight'?16:-16)))
+  localStorage.setItem('flymind-sidebar-width',String(width.value))
+}
 onMounted(()=>{window.addEventListener('pointerdown',outside);window.addEventListener('keydown',shortcut)})
 onUnmounted(()=>{stopResize?.();window.removeEventListener('pointerdown',outside);window.removeEventListener('keydown',shortcut)})
 </script>

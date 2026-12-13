@@ -47,6 +47,29 @@ export interface SceneContainer extends Box { id: string; label: string; kind: '
 export interface SceneEdge { edge: DiagramEdge; path: string; labelX: number; labelY: number; color: string; points?:Point[];labelBox?:Box }
 export interface DiagramScene { width: number; height: number; nodes: SceneNode[]; edges: SceneEdge[]; containers: SceneContainer[] }
 export const kindLabels: Record<DiagramKind, string> = { swimlane: '泳道图', flowchart: '流程图', architecture: '架构图', mindmap: '思维导图', dataflow: '数据流架构图', technical:'技术架构图' }
+export type MindmapReparentError='NOT_MINDMAP'|'NODE_NOT_FOUND'|'UNSUPPORTED_NODE'|'ROOT_TOPIC'|'TARGET_NOT_FOUND'|'TARGET_NOT_TOPIC'|'SELF'|'DESCENDANT'
+/** Product-level mindmap reparent guard. The server validator remains the
+ * authoritative final check; this helper gives outline drag/drop precise,
+ * non-mutating feedback before a revision is requested. */
+export function mindmapReparentError(content:Pick<DiagramContent,'kind'|'nodes'>,nodeId:string,parentId:string):MindmapReparentError|undefined{
+  if(content.kind!=='mindmap')return 'NOT_MINDMAP'
+  const node=content.nodes.find(n=>n.id===nodeId)
+  if(!node)return 'NODE_NOT_FOUND'
+  if(node.kind!=='topic')return 'UNSUPPORTED_NODE'
+  if(!node.parentId)return 'ROOT_TOPIC'
+  const target=content.nodes.find(n=>n.id===parentId)
+  if(!target)return 'TARGET_NOT_FOUND'
+  if(target.kind!=='topic')return 'TARGET_NOT_TOPIC'
+  if(target.id===node.id)return 'SELF'
+  const seen=new Set<string>([target.id])
+  let current:DiagramNode|undefined=target
+  while(current?.parentId){
+    if(current.parentId===node.id)return 'DESCENDANT'
+    if(seen.has(current.parentId))break
+    seen.add(current.parentId)
+    current=content.nodes.find(n=>n.id===current!.parentId)
+  }
+}
 export function cardStyle(d:DiagramDocument,id:string):Required<CardStyle> { return {icon:'none',tone:'blue',variant:'card',...d.presentation.cards?.[id]} }
 export const palette = {
   blue: { brand:'#3278ae', dark:'#194c70', soft:'#edf5fb', accent:'#249568', accentSoft:'#edf8f2', edge:'#557185' },
