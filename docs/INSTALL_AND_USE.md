@@ -10,6 +10,8 @@
 
 需要 Windows、Node.js 20.19.x 或 22.12 及以上、npm，以及部署方提供的**支持本地授权的 HTTPS 服务地址和绘图账号**。首次安装和准备资源需联网。安装和运行请使用同一 Node.js 大版本。
 
+支持矩阵：ZIP 是交付外壳，内部 `flymind-drawing-studio-1.0.0.tgz` 含预编译 JavaScript、页面和绘图资源，但不是免 npm 的绿色运行包，也不内置 Node.js。Node.js 20.19.x（ABI v115）和 22.12 及以上（ABI v127）都通过 `npm install` 安装该 tgz；`better-sqlite3` 固定为 12.9.0，两个 Windows x64 ABI 均使用上游预编译产物，不要求本机安装 Visual Studio C++ 工作负载。更换 Node.js 大版本后需重新安装随包 tgz。
+
 解压 ZIP，在包含 `flymind-drawing-studio-1.0.0.tgz` 的目录打开 PowerShell。将第一条命令输出的哈希与随包 `SHA256SUMS.txt` 中的值核对。使用随包文件，不需要从 npm 搜索 FlyMind。
 
 ```powershell
